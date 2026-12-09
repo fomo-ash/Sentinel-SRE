@@ -11,6 +11,8 @@ Phase 7 is planned. The deliverable is a local Sentinel release that can resume 
 
 ### 1. Persist investigation checkpoints
 
+The opt-in SQLite CLI supports start, inspect, and same-thread approval-only resume. See the [CLI walkthrough](../README.md#resume-an-approval-only-review-with-sqlite).
+
 **Files** `python/src/sentinel/graph.py`, `config.py`, `cli.py`, and `python/pyproject.toml`.
 
 - Let `build_graph` accept an injected LangGraph checkpointer. Keep the in-memory path for existing callers and tests. Start with an opt-in SQLite file for the local durable CLI and verify the saver package against the repository's supported LangGraph version before pinning it. Restrict the state directory to the local account and keep generated databases out of Git. [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence)

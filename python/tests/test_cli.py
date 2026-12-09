@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import subprocess
+import sys
+import textwrap
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +19,107 @@ _FIXTURE_DIR = (
     Path(__file__).resolve().parents[2]
     / "services/mock-service/internal/incidents/fixtures"
 )
+
+
+def test_sqlite_review_survives_cli_process_restart(tmp_path):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database = str(tmp_path / "checkpoint.sqlite3")
+    harness = textwrap.dedent("""\
+        import runpy
+        import sys
+        from contextlib import nullcontext
+        from sentinel import cli
+
+        fixtures = runpy.run_path(sys.argv.pop(1))
+
+        def diagnostics():
+            assert '--id' in sys.argv, 'Resuming must not repeat diagnostics'
+            return nullcontext(fixtures['FixtureDiagnostics']())
+
+        def action(*args):
+            raise AssertionError('SQLite review must not construct an action client')
+
+        cli.HTTPDiagnosticClient = diagnostics
+        cli.HTTPRemediationClient = action
+        sys.stdin.isatty = lambda: True
+        cli.input = lambda prompt: sys.stdin.readline().rstrip('\\n')
+        raise SystemExit(cli.main())
+        """)
+
+    def cli_command(*args):
+        return [
+            sys.executable,
+            "-c",
+            harness,
+            str(Path(__file__).resolve()),
+            "--checkpoint-db",
+            database,
+            *args,
+        ]
+
+    def run_cli(*args, decision=""):
+        return subprocess.run(
+            cli_command(*args),
+            input=decision,
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+
+    start = run_cli(
+        "--id", "diag-db-auth", "--service", "api", "--summary", "Login failure"
+    )
+    assert start.returncode == 0, start.stderr
+    pending = json.loads(start.stdout)
+    thread_id = pending["thread_id"]
+    assert pending["checkpoint_outcome"] == "awaiting_approval"
+
+    inspect = run_cli("--inspect-thread", thread_id)
+    assert inspect.returncode == 0, inspect.stderr
+    assert json.loads(inspect.stdout) == pending
+
+    unknown = run_cli("--inspect-thread", "missing-thread")
+    assert unknown.returncode == 2
+    assert "Checkpoint thread not found" in unknown.stderr
+
+    with subprocess.Popen(
+        cli_command("--resume-thread", thread_id),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as competing_review:
+        proposal_lines = []
+        for line in competing_review.stdout:
+            proposal_lines.append(line)
+            if line == "}\n":
+                break
+        assert json.loads("".join(proposal_lines)) == pending
+        resumed = run_cli(
+            "--resume-thread", thread_id, decision="reject\nlocal-reviewer\n"
+        )
+        _, error = competing_review.communicate("approve\nother-reviewer\n", timeout=20)
+        assert competing_review.returncode == 2
+        assert "The checkpoint changed during review" in error
+    assert resumed.returncode == 0, resumed.stderr
+    shown, offset = json.JSONDecoder().raw_decode(resumed.stdout)
+    assert shown == pending
+    finished = json.loads(resumed.stdout[offset:])
+    assert finished["thread_id"] == thread_id
+    assert finished["report"]["outcome"] == "rejected"
+    assert finished["report"]["execution_receipt"] is None
+    assert finished["report"]["verification_result"] is None
+
+    inspect = run_cli("--inspect-thread", thread_id)
+    assert inspect.returncode == 0, inspect.stderr
+    assert json.loads(inspect.stdout) == finished
+
+    repeated = run_cli(
+        "--resume-thread", thread_id, decision="approve\nlocal-reviewer\n"
+    )
+    assert repeated.returncode == 2
+    assert "Thread is not awaiting an approval-only decision" in repeated.stderr
 
 
 class FixtureDiagnostics:

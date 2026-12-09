@@ -126,6 +126,24 @@ python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate sy
 
 The CLI shows the complete proposal and a pending checkpoint with no approval or action receipt. It waits for a typed `approve` or `reject` decision and a nonblank operator ID. A rejection ends without an action. Approval can apply only the local synthetic database-login restoration, then a fresh incident health read determines whether recovery was verified. The command refuses redirected input and has no auto-approval option. Keep the process open through the decision because checkpoints are in memory. See the [Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) and [acceptance review](python/evaluation/PHASE6_REVIEW.md); a human-operated approval trace is still pending.
 
+### Resume an approval-only review with SQLite
+
+Start the local mock service as above. From `python/`, install the `sqlite` extra and start a review with a database path in a directory private to your account. The first command exits after printing the proposal and `thread_id`.
+
+```powershell
+python -m pip install -e '.[sqlite]'
+python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --id diag-db-auth --service api --summary 'Investigate synthetic API database login rejection'
+```
+
+In a new terminal, use the same database and the printed thread ID. The resume command displays the saved proposal and prompts for a decision and operator ID. Use `reject` to verify the restart path. Both decisions are recorded in approval-only mode with zero mock actions.
+
+```powershell
+python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --inspect-thread '<thread-id>'
+python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --resume-thread '<thread-id>'
+```
+
+Inspect the thread again to read the final report. This local workflow uses self-reported operator IDs. Keep the checkpoint database and its SQLite sidecar files in the private directory.
+
 Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
 
 For explicit model diagnosis, inject `create_openai_diagnoser()` as `diagnosis_model=` and set `diagnosis_mode="llm"` alongside `investigation_mode="simulated"`. The model can receive synthetic current evidence and labeled past context; the workflow validates citations and accepts only a narrow policy-confirmed supported mechanism. A model failure yields an `inconclusive` fallback. This route sends synthetic incident data to the configured provider. See the [Phase 5 implementation guide](docs/PHASE5_IMPLEMENTATION.md) for the complete code example, safety rules, evaluation commands, and limits.

@@ -49,6 +49,7 @@
 ## Phase 7 decisions and proposals
 
 - The graph accepts an injected checkpointer. Callers that omit it receive a fresh in-memory saver, and the caller that supplies a saver owns its lifetime.
+- The local SQLite CLI stores versioned approval-only runs. It serializes decision submission across CLI processes and checks the current checkpoint again after reading the operator's input. Operator IDs are still self-reported.
 - Start with opt-in local SQLite graph checkpoints. Persist the mock action ledger and health overlay as a separate atomic store, and verify ledger continuity during recovery. Require trusted local operator identity and a workflow service credential before enabling durable mutation.
 - Start MCP over local stdio with three read-only diagnostic tools backed by the existing client contract. Keep operator decisions and synthetic action execution in the workflow. See the [Phase 7 implementation plan](PHASE7_PLAN.md) for the acceptance gates.
 

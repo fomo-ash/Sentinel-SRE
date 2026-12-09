@@ -3,6 +3,7 @@
 import ipaddress
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -15,6 +16,16 @@ def load_settings() -> Settings:
     return Settings(
         mock_service_url=os.getenv("SENTINEL_MOCK_SERVICE_URL", "http://127.0.0.1:8080")
     )
+
+
+def checkpoint_database(path: str) -> Path:
+    """Resolve an explicitly selected local checkpoint file."""
+    if not path.strip() or path == ":memory:":
+        raise ValueError("A checkpoint database file path is required")
+    database = Path(path).expanduser().resolve()
+    if not database.parent.is_dir() or (database.exists() and not database.is_file()):
+        raise ValueError("Checkpoint database requires a file in an existing directory")
+    return database
 
 
 def validate_mock_service_origin(address: str) -> str:
