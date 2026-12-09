@@ -4,6 +4,7 @@ import math
 from typing import Protocol
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
@@ -237,8 +238,9 @@ def build_graph(
     max_investigation_rounds: int = 3,
     max_tool_calls: int = 6,
     max_attempts_per_read: int = 2,
+    checkpointer: BaseCheckpointSaver | None = None,
 ):
-    """Create a fresh graph and in-memory checkpoint store per caller."""
+    """Create a fresh graph with the supplied saver or a new in-memory saver."""
     if isinstance(retrieval_top_k, bool) or not isinstance(retrieval_top_k, int):
         raise ValueError("retrieval_top_k must be a positive integer")
     if retrieval_top_k < 1:
@@ -427,4 +429,6 @@ def build_graph(
     )
     workflow.add_edge("verify_remediation", "report_remediation")
     workflow.add_edge("report_remediation", END)
-    return workflow.compile(checkpointer=InMemorySaver())
+    if checkpointer is None:
+        checkpointer = InMemorySaver()
+    return workflow.compile(checkpointer=checkpointer)
