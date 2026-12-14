@@ -122,6 +122,57 @@ def test_sqlite_review_survives_cli_process_restart(tmp_path):
     assert "Thread is not awaiting an approval-only decision" in repeated.stderr
 
 
+@pytest.mark.parametrize("storage", ["missing", "corrupt"])
+def test_saved_review_fails_for_unusable_database(tmp_path, capsys, storage):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database = tmp_path / "checkpoint.sqlite3"
+    if storage == "corrupt":
+        database.write_bytes(b"not a SQLite database")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["--checkpoint-db", str(database), "--inspect-thread", "saved-thread"])
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Checkpoint database is unavailable, invalid, or busy" in captured.err
+    assert database.exists() == (storage == "corrupt")
+
+
+def test_saved_review_rejects_incompatible_workflow_version(
+    tmp_path, monkeypatch, capsys
+):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database_args = ["--checkpoint-db", str(tmp_path / "checkpoint.sqlite3")]
+    with monkeypatch.context() as previous_release:
+        previous_release.setattr(cli, "_CHECKPOINT_VERSION", 0)
+        previous_release.setattr(
+            cli, "HTTPDiagnosticClient", lambda: nullcontext(FixtureDiagnostics())
+        )
+        assert (
+            cli.main(
+                [
+                    *database_args,
+                    "--id",
+                    "diag-db-auth",
+                    "--service",
+                    "api",
+                    "--summary",
+                    "Login failure",
+                ]
+            )
+            == 0
+        )
+    pending = json.loads(capsys.readouterr().out)
+    assert pending["checkpoint_outcome"] == "awaiting_approval"
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main([*database_args, "--inspect-thread", pending["thread_id"]])
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Unsupported checkpoint workflow version" in captured.err
+
+
 class FixtureDiagnostics:
     def __init__(self):
         self.action = None
