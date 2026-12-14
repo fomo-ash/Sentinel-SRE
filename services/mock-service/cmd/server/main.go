@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +14,8 @@ import (
 
 // main validates embedded fixtures and optional action state before serving.
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	log.SetOutput(os.Stderr)
 	token, err := workflowCredential(os.Getenv("SENTINEL_WORKFLOW_TOKEN_FILE"))
 	if err != nil {
 		log.Fatal(err)

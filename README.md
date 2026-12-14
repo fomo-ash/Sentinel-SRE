@@ -157,6 +157,18 @@ python -m sentinel.cli --checkpoint-db $sentinelDb --resume-thread '<thread-id>'
 
 Inspect the thread again to read the final report. Keep the checkpoint database and its SQLite sidecar files together in the private directory.
 
+### Audit and retain local reviews
+
+Set `SENTINEL_AUDIT_LOG` to a `.jsonl` file in the private state directory to collect workflow events. The Go service writes structured action and receipt events to stderr. Use the thread ID to follow a workflow and the action ID to match its Go events. The audit fields contain identifiers, outcomes, failure categories, elapsed times, and diagnostic call counts.
+
+```powershell
+$env:SENTINEL_AUDIT_LOG = Join-Path $sentinelState 'workflow.jsonl'
+python -m sentinel.retention $sentinelDb
+python -m sentinel.retention $sentinelDb --apply
+```
+
+The first retention command previews completed checkpoints older than 30 days. `--apply` deletes those checkpoints. Retire a pending proposal by opening the same thread and choosing `reject`. Leave unresolved executions and verification results available for review. Keep the active mock ledger and its deduplication records for the lifetime of the installation and any restorable checkpoint backups. Rotate audit files after their writers stop and remove inactive files after 30 days. Apply the same access protections and retention window to checkpoint and audit backups.
+
 Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
 
 For explicit model diagnosis, inject `create_openai_diagnoser()` as `diagnosis_model=` and set `diagnosis_mode="llm"` alongside `investigation_mode="simulated"`. The model can receive synthetic current evidence and labeled past context; the workflow validates citations and accepts only a narrow policy-confirmed supported mechanism. A model failure yields an `inconclusive` fallback. This route sends synthetic incident data to the configured provider. See the [Phase 5 implementation guide](docs/PHASE5_IMPLEMENTATION.md) for the complete code example, safety rules, evaluation commands, and limits.

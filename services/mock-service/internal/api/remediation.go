@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/sentinel-sre/mock-service/internal/incidents"
 )
@@ -13,6 +15,7 @@ const maxRemediationBodyBytes = 4096
 const ledgerHeader = "X-Sentinel-Ledger-ID"
 
 func writeRemediationError(w http.ResponseWriter, status int, code string) {
+	slog.Warn("mock_request_failed", "status", status, "failure", code)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
@@ -64,6 +67,7 @@ func checkLedger(w http.ResponseWriter, r *http.Request, store *incidents.Store,
 // the record's binding but does not authenticate the claimed human operator.
 func remediationHandler(store *incidents.Store) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
 		w.Header().Set("Content-Type", "application/json")
 		id := r.PathValue("id")
 		if !incidents.ValidID(id) {
@@ -92,12 +96,16 @@ func remediationHandler(store *incidents.Store) http.Handler {
 		receipt, replayed, err := store.ApplyRemediation(request)
 		if err != nil {
 			status, code := remediationStatus(err)
+			if incidents.ValidActionID(request.ActionID) {
+				slog.Warn("mock_action_failed", "action_id", request.ActionID, "failure", code)
+			}
 			writeRemediationError(w, status, code)
 			return
 		}
 		if !replayed {
 			w.WriteHeader(http.StatusCreated)
 		}
+		slog.Info("mock_action_receipt", "action_id", receipt.ActionID, "replayed", replayed, "elapsed_ms", time.Since(started).Milliseconds())
 		_ = json.NewEncoder(w).Encode(receipt)
 	})
 }
@@ -106,6 +114,7 @@ func remediationHandler(store *incidents.Store) http.Handler {
 // It reads the ledger only; lookup never repeats an effect.
 func remediationReceiptHandler(store *incidents.Store) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
 		w.Header().Set("Content-Type", "application/json")
 		id := r.PathValue("id")
 		if !incidents.ValidID(id) {
@@ -125,6 +134,7 @@ func remediationReceiptHandler(store *incidents.Store) http.Handler {
 			return
 		}
 		receipt, exists := store.RemediationReceiptFor(id, actionID)
+		slog.Info("mock_receipt_lookup", "action_id", actionID, "found", exists, "elapsed_ms", time.Since(started).Milliseconds())
 		if !exists {
 			writeRemediationError(w, http.StatusNotFound, "action_not_found")
 			return

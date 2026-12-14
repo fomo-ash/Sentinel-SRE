@@ -8,6 +8,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from sentinel.audit import audited_node
 from sentinel.nodes.approval import approval, mark_awaiting_approval
 from sentinel.nodes.classify import classify
 from sentinel.nodes.diagnose import (
@@ -353,16 +354,31 @@ def build_graph(
     workflow.add_node("diagnose_baseline", diagnose_baseline)
     workflow.add_node("llm_diagnose", llm_diagnose_node)
     workflow.add_node("propose_remediation", propose_remediation)
-    workflow.add_node("mark_awaiting_approval", mark_awaiting_approval)
-    workflow.add_node("approval", approval)
     workflow.add_node(
-        "prepare_execution", build_prepare_execution_node(remediation_client)
+        "mark_awaiting_approval", audited_node("paused", mark_awaiting_approval)
+    )
+    workflow.add_node("approval", audited_node("decision", approval))
+    workflow.add_node(
+        "prepare_execution",
+        audited_node(
+            "execution_intent", build_prepare_execution_node(remediation_client)
+        ),
     )
     workflow.add_node(
-        "remediate", build_remediate_node(remediation_client, durable_saver)
+        "remediate",
+        audited_node(
+            "execution", build_remediate_node(remediation_client, durable_saver)
+        ),
     )
-    workflow.add_node("verify_remediation", build_verify_node(diagnostic_client))
-    workflow.add_node("report_remediation", report_remediation)
+    verify = build_verify_node(diagnostic_client)
+    workflow.add_node(
+        "verify_remediation",
+        audited_node("verification", lambda state, _: verify(state)),
+    )
+    workflow.add_node(
+        "report_remediation",
+        audited_node("report", lambda state, _: report_remediation(state)),
+    )
     workflow.add_node("mark_proposal_ready", mark_proposal_ready)
     workflow.add_edge(START, "receive_incident")
     workflow.add_conditional_edges(

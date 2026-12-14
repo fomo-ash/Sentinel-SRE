@@ -7,6 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import ValidationError
 
+from sentinel.audit import record_event
 from sentinel.nodes.propose_remediation import propose_remediation
 from sentinel.schemas import (
     ActionProposal,
@@ -176,6 +177,11 @@ def build_remediate_node(
             prior = client.get_receipt(action_id, **ledger_options)
             if prior is not None:
                 receipt = _check_receipt(prior, action_id, proposal, approval)
+                record_event(
+                    "receipt_reconciled",
+                    config["configurable"]["thread_id"],
+                    action_id=action_id,
+                )
                 return {
                     "execution_receipt": receipt,
                     "execution_failure_reason": None,
@@ -190,6 +196,11 @@ def build_remediate_node(
             return _unknown("invalid_response")
 
         try:
+            record_event(
+                "action_dispatched",
+                config["configurable"]["thread_id"],
+                action_id=action_id,
+            )
             receipt = client.execute(proposal, approval, action_id, **ledger_options)
             receipt = _check_receipt(receipt, action_id, proposal, approval)
         except RemediationClientError as exc:

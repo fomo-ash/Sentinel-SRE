@@ -10,9 +10,11 @@ from uuid import uuid4
 
 from langgraph.types import Command
 
+from sentinel.audit import record_event
 from sentinel.config import checkpoint_database
 from sentinel.graph import build_graph
 from sentinel.local_auth import operator_identity, workflow_token
+from sentinel.state_ops import checkpoint_lock
 from sentinel.tools.diagnostics import DiagnosticClient, HTTPDiagnosticClient
 from sentinel.tools.remediation import HTTPRemediationClient, RemediationClient
 
@@ -277,15 +279,14 @@ def _durable_review(args: argparse.Namespace) -> int:
 
         # A separate SQLite transaction serializes decisions across CLI processes.
         # Hold it only while checking the latest snapshot and recording the decision.
-        lock_path = database.with_name(f"{database.name}.lock.sqlite3")
-        with closing(sqlite3.connect(lock_path)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
+        with checkpoint_lock(database):
             if graph.get_state(config).config != checkpoint.config:
                 raise ValueError(
                     "The checkpoint changed during review. Inspect it again."
                 )
             if review_mode == "simulated":
                 graph = _durable_graph(saver, resources, review_mode)
+            record_event("resumed", thread_id)
             result = graph.invoke(invocation, config, durability="sync")
         report = result.get("remediation_report")
         if report is None:
