@@ -117,32 +117,45 @@ The default CLI prints final policy severity, current-incident evidence with sta
 
 ### Review a local synthetic action
 
-With the Go service running, start the operator flow in an **interactive terminal**:
+Configure a local workflow credential before running an action review. With the Go service running, start the operator flow in an **interactive terminal**:
 
 ```powershell
 cd python
 python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate synthetic API database login rejection" --simulated-remediation
 ```
 
-The CLI shows the complete proposal and a pending checkpoint with no approval or action receipt. It waits for a typed `approve` or `reject` decision and a nonblank operator ID. A rejection ends without an action. Approval can apply only the local synthetic database-login restoration, then a fresh incident health read determines whether recovery was verified. The command refuses redirected input and has no auto-approval option. Keep the process open through the decision because checkpoints are in memory. Phase 6 passed acceptance on the local synthetic fixture with a human-operated approval. [Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) [Acceptance review](python/evaluation/PHASE6_REVIEW.md)
+The CLI shows the complete proposal, then collects a typed `approve` or `reject` from the current OS account. Only an approved local synthetic database-login restoration can change the mock service. Keep the process open through the decision for this in-memory mode. [Acceptance review](python/evaluation/PHASE6_REVIEW.md)
+
+### Configure local workflow authorization
+
+From an environment with Sentinel installed, provision an account-private directory. The command prints the credential file path. Use that path for `SENTINEL_WORKFLOW_TOKEN_FILE` in both the Go service and Python terminals. The service keeps diagnostics available on loopback when started without a credential.
+
+```powershell
+$sentinelState = Join-Path $env:LOCALAPPDATA 'Sentinel'
+python -m sentinel.local_auth $sentinelState
+$env:SENTINEL_WORKFLOW_TOKEN_FILE = Join-Path $sentinelState 'workflow.token'
+```
+
+For durable execution, set `SENTINEL_MOCK_LEDGER_PATH` in the Go terminal to a `.bolt` file in that directory before starting the service. In Python, combine `--checkpoint-db` with `--simulated-remediation` when **starting** the run. Use `--inspect-thread` or the interactive `--resume-thread` with the same database and thread ID. The saved mode determines whether approval can execute. After interruption of an approved action, resume against the original ledger to reconcile the same action ID.
 
 ### Resume an approval-only review with SQLite
 
-Start the local mock service as above. From `python/`, install the `sqlite` extra and start a review with a database path in a directory private to your account. The first command exits after printing the proposal and `thread_id`.
+Start the local mock service as above. From `python/`, install the `sqlite` extra and start a review in the account-private directory. The first command exits after printing the proposal and `thread_id`.
 
 ```powershell
 python -m pip install -e '.[sqlite]'
-python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --id diag-db-auth --service api --summary 'Investigate synthetic API database login rejection'
+$sentinelDb = Join-Path $sentinelState 'sentinel.sqlite3'
+python -m sentinel.cli --checkpoint-db $sentinelDb --id diag-db-auth --service api --summary 'Investigate synthetic API database login rejection'
 ```
 
-In a new terminal, use the same database and the printed thread ID. The resume command displays the saved proposal and prompts for a decision and operator ID. Use `reject` to verify the restart path. Both decisions are recorded in approval-only mode with zero mock actions.
+In a new terminal, use the same database path and the printed thread ID. The resume command displays the saved proposal and prompts the owning OS account for its decision. Both decisions are recorded in approval-only mode with zero mock actions.
 
 ```powershell
-python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --inspect-thread '<thread-id>'
-python -m sentinel.cli --checkpoint-db sentinel.sqlite3 --resume-thread '<thread-id>'
+python -m sentinel.cli --checkpoint-db $sentinelDb --inspect-thread '<thread-id>'
+python -m sentinel.cli --checkpoint-db $sentinelDb --resume-thread '<thread-id>'
 ```
 
-Inspect the thread again to read the final report. This local workflow uses self-reported operator IDs. Keep the checkpoint database and its SQLite sidecar files in the private directory.
+Inspect the thread again to read the final report. Keep the checkpoint database and its SQLite sidecar files together in the private directory.
 
 Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
 

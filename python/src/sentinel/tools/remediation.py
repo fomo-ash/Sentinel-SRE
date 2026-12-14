@@ -141,6 +141,7 @@ class HTTPRemediationClient:
         incident_id: str,
         base_url: str | None = None,
         *,
+        token: str | None = None,
         timeout: float = 2.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
@@ -158,6 +159,7 @@ class HTTPRemediationClient:
         self._incident_id = incident_id
         self._client = httpx.Client(
             base_url=address,
+            headers={"Authorization": f"Bearer {token}"} if token else None,
             timeout=timeout,
             transport=transport,
             trust_env=False,
@@ -207,6 +209,8 @@ class HTTPRemediationClient:
             raise RemediationClientError("unavailable") from exc
         if response.status_code == 412 or 500 <= response.status_code <= 599:
             raise RemediationClientError("unavailable")
+        if response.status_code in (401, 403):
+            raise RemediationClientError("rejected")
         if response.status_code not in (200, 404):
             raise RemediationClientError("invalid_response")
         if (

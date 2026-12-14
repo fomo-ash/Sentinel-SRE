@@ -1,10 +1,13 @@
-"""Small environment based configuration; no secrets are needed yet."""
+"""Configuration for the local workflow and the mock service."""
 
 import ipaddress
 import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from sentinel.local_auth import require_private_directory, require_private_file
 
 MOCK_LEDGER_HEADER = "X-Sentinel-Ledger-ID"
 
@@ -24,9 +27,32 @@ def checkpoint_database(path: str) -> Path:
     """Resolve an explicitly selected local checkpoint file."""
     if not path.strip() or path == ":memory:":
         raise ValueError("A checkpoint database file path is required")
-    database = Path(path).expanduser().resolve()
-    if not database.parent.is_dir() or (database.exists() and not database.is_file()):
-        raise ValueError("Checkpoint database requires a file in an existing directory")
+    supplied = Path(path).expanduser().absolute()
+    require_private_directory(supplied.parent)
+    database = supplied.parent.resolve() / supplied.name
+    for name in (
+        database.name,
+        database.name + "-wal",
+        database.name + "-shm",
+        database.name + "-journal",
+        database.name + ".lock.sqlite3",
+        database.name + ".lock.sqlite3-journal",
+    ):
+        try:
+            info = database.with_name(name).lstat()
+        except FileNotFoundError:
+            continue
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or (
+                getattr(info, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            )
+            or (os.name != "nt" and info.st_uid != os.geteuid())
+        ):
+            raise ValueError("Checkpoint database requires account-owned local files")
+        if os.name == "nt":
+            require_private_file(database.with_name(name))
     return database
 
 

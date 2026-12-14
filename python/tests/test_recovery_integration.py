@@ -15,6 +15,7 @@ from langgraph.types import Command
 
 from sentinel.config import MOCK_LEDGER_HEADER
 from sentinel.graph import build_graph
+from sentinel.local_auth import initialize_state
 from sentinel.tools.diagnostics import HTTPDiagnosticClient
 from sentinel.tools.remediation import HTTPRemediationClient, RemediationClientError
 
@@ -72,7 +73,10 @@ def _worker(state_dir, origin, fault):
             origin, transport=RecoveryTransport(state_dir, fault)
         ) as diagnostics,
         HTTPRemediationClient(
-            _INCIDENT, origin, transport=RecoveryTransport(state_dir, fault)
+            _INCIDENT,
+            origin,
+            token=_token(state_dir),
+            transport=RecoveryTransport(state_dir, fault),
         ) as actions,
     ):
         graph = build_graph(
@@ -146,6 +150,9 @@ def _mock_service(binary, ledger, port="0"):
         **os.environ,
         "SENTINEL_MOCK_SERVICE_PORT": port,
         "SENTINEL_MOCK_LEDGER_PATH": str(ledger),
+        "SENTINEL_WORKFLOW_TOKEN_FILE": str(
+            initialize_state(ledger.parent / "private")
+        ),
     }
 
     def address(path):
@@ -187,9 +194,13 @@ def _snapshot(state_dir):
         return build_graph(checkpointer=saver).get_state(_CONFIG)
 
 
-def _read_receipt(origin, snapshot):
+def _token(directory):
+    return (directory / "private" / "workflow.token").read_text().strip()
+
+
+def _read_receipt(origin, snapshot, directory):
     intent = snapshot.values["execution_intent"]
-    with HTTPRemediationClient(_INCIDENT, origin) as client:
+    with HTTPRemediationClient(_INCIDENT, origin, token=_token(directory)) as client:
         return client.get_receipt(intent["action_id"], ledger_id=intent["ledger_id"])
 
 
@@ -216,7 +227,7 @@ def test_recover_after_python_exit(mock_binary, tmp_path, fault, storage):
         assert interrupted.returncode == _INTERRUPTED, interrupted.stderr
         snapshot = _snapshot(tmp_path)
         assert snapshot.values["approval_decision"]["decision"] == "approve"
-        original = _read_receipt(origin, snapshot)
+        original = _read_receipt(origin, snapshot, tmp_path)
         if fault == "before_verification":
             assert snapshot.next == ("verify_remediation",)
             assert snapshot.values["execution_receipt"] == original
@@ -227,18 +238,22 @@ def test_recover_after_python_exit(mock_binary, tmp_path, fault, storage):
         if storage == "running":
             assert not (tmp_path / "posts").exists()
             report = _report(_run_worker(tmp_path, origin, "recover"))
-            assert report["execution_receipt"] == _read_receipt(origin, snapshot)
+            assert report["execution_receipt"] == _read_receipt(
+                origin, snapshot, tmp_path
+            )
 
     if storage == "restarted":
         with _mock_service(mock_binary, ledger) as restarted:
-            assert _read_receipt(restarted, snapshot) == original
+            assert _read_receipt(restarted, snapshot, tmp_path) == original
             report = _report(_run_worker(tmp_path, restarted, "recover"))
             assert report["execution_receipt"] == original
     elif storage == "replacement":
         with _mock_service(mock_binary, tmp_path / "replacement.bolt") as replacement:
             report = _report(_run_worker(tmp_path, replacement, "recover"))
             intent = snapshot.values["execution_intent"]
-            with HTTPRemediationClient(_INCIDENT, replacement) as client:
+            with HTTPRemediationClient(
+                _INCIDENT, replacement, token=_token(tmp_path)
+            ) as client:
                 assert client.get_receipt(intent["action_id"]) is None
     elif storage == "offline":
         report = _report(_run_worker(tmp_path, origin, "recover"))
@@ -270,14 +285,16 @@ def test_reconcile_lost_response_after_go_restart(mock_binary, tmp_path):
         original,
     ):
         with _mock_service(mock_binary, ledger, port) as restarted:
-            assert _read_receipt(restarted, snapshot) == original
+            assert _read_receipt(restarted, snapshot, tmp_path) == original
             stdout, stderr = process.communicate("continue\n", timeout=30)
             assert process.returncode == 0, stderr
             report = json.loads(stdout)
             assert report["outcome"] == "verified"
             assert report["execution_receipt"] == original
             assert _report(_run_worker(tmp_path, restarted, "recover")) == report
-            with HTTPRemediationClient(_INCIDENT, restarted) as client:
+            with HTTPRemediationClient(
+                _INCIDENT, restarted, token=_token(tmp_path)
+            ) as client:
                 with pytest.raises(RemediationClientError, match="conflict"):
                     client.execute(
                         snapshot.values["action_proposal"],
@@ -302,7 +319,7 @@ def subprocess_worker_after_go_commit(mock_binary, tmp_path, ledger):
             _wait_for_file(tmp_path / "committed", process, lambda path: path.exists())
             snapshot = _snapshot(tmp_path)
             assert snapshot.values["execution_receipt"] is None
-            original = _read_receipt(origin, snapshot)
+            original = _read_receipt(origin, snapshot, tmp_path)
             assert original is not None
         except BaseException:
             process.kill()

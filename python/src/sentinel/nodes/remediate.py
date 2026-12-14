@@ -73,9 +73,11 @@ def _approved_action(
     if propose_remediation(state)["action_proposal"] != proposal:
         raise ValueError("Proposal no longer matches current evidence")
     approval = validate_approval_decision(state["approval_decision"], proposal, state)
+    trusted_operator = configurable.get("sentinel_operator")
     if (
         state.get("remediation_outcome") != "approved"
         or approval["decision"] != "approve"
+        or (trusted_operator and approval["operator_id"] != trusted_operator)
         or datetime.fromisoformat(approval["decided_at"].replace("Z", "+00:00"))
         > datetime.now(UTC)
     ):

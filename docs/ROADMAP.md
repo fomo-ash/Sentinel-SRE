@@ -68,7 +68,8 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases
 
 - **Implementation plan** [PHASE7_PLAN.md](PHASE7_PLAN.md) covers Phase 6 closeout, checkpoints, mock action recovery, access control, telemetry and retention, read-only MCP, and release verification.
 - **Local SQLite checkpoint review** The opt-in CLI can start an approval-only investigation, inspect its checkpoint, and resume the same proposal after restart. Tests cover competing decisions and invalid storage or workflow versions.
-- **Mock action restart recovery** The opt-in Go ledger and Python workflow recover the original receipt and confirm fresh health across independent and combined process restarts. The durable CLI continues to record decisions in approval-only mode pending operator and service authorization.
+- **Mock action restart recovery** The opt-in Go ledger and Python workflow recover the original receipt and confirm fresh health across independent and combined process restarts.
+- **Local authorization** The durable CLI scopes state and decisions to the current OS account. The mock service requires a workflow credential for receipt and mutation routes. Start a durable execution review explicitly against a durable mock ledger. [Local setup](../README.md#configure-local-workflow-authorization)
 - **Learn:** persistent checkpoints, recovery, and MCP tool boundaries. [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence), [MCP architecture](https://modelcontextprotocol.io/docs/learn/architecture).
 - **Tasks:** replace process-local checkpoints after workflow behavior is stable; add correlation IDs, telemetry, access control, retention rules, and restart/resume tests. Expose diagnostics through an MCP server/client after direct tool contracts work.
 - **Tests / done:** interrupted runs survive restart; authorization and recovery tests pass; MCP contract and end-to-end simulated incident tests pass.

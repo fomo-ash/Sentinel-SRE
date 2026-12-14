@@ -13,8 +13,11 @@ import (
 
 // main validates embedded fixtures and optional action state before serving.
 func main() {
+	token, err := workflowCredential(os.Getenv("SENTINEL_WORKFLOW_TOKEN_FILE"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	var store *incidents.Store
-	var err error
 	if path := os.Getenv("SENTINEL_MOCK_LEDGER_PATH"); path != "" {
 		store, err = incidents.OpenDurableStore(path)
 	} else {
@@ -29,7 +32,7 @@ func main() {
 	}
 	server := &http.Server{
 		Addr:              "127.0.0.1:" + port,
-		Handler:           api.NewHandler(store),
+		Handler:           api.NewWorkflowHandler(store, token),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	listener, err := net.Listen("tcp", server.Addr)

@@ -13,6 +13,40 @@ import (
 	"github.com/sentinel-sre/mock-service/internal/incidents"
 )
 
+const testWorkflowToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+func authenticatedHandler(store *incidents.Store) http.Handler {
+	handler := NewWorkflowHandler(store, testWorkflowToken)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+testWorkflowToken)
+		handler.ServeHTTP(w, r)
+	})
+}
+
+func TestWorkflowRoutesRequireCredential(t *testing.T) {
+	store, err := incidents.DefaultStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"", testWorkflowToken} {
+		handler := NewWorkflowHandler(store, token)
+		for _, provided := range []string{"", "Bearer wrong"} {
+			for _, route := range []struct{ method, path string }{
+				{http.MethodPost, "/incidents/diag-db-auth/remediations"},
+				{http.MethodGet, "/incidents/diag-db-auth/remediations/action-test"},
+			} {
+				request := httptest.NewRequest(route.method, route.path, nil)
+				request.Header.Set("Authorization", provided)
+				recorder := httptest.NewRecorder()
+				handler.ServeHTTP(recorder, request)
+				if recorder.Code != http.StatusUnauthorized {
+					t.Fatalf("%s returned %d", route.method, recorder.Code)
+				}
+			}
+		}
+	}
+}
+
 // approvedHTTPAction stands in for a decision already recorded by the local
 // Python workflow. The HTTP tests never contact a real infrastructure target.
 func approvedHTTPAction() incidents.RemediationRequest {
@@ -76,7 +110,7 @@ func TestDurableRemediationRecoversAfterLostResponse(t *testing.T) {
 		handler.ServeHTTP(response, req)
 		return response
 	}
-	handler := NewHandler(store)
+	handler := authenticatedHandler(store)
 	missing := call(handler, http.MethodGet, actionPath, "", request)
 	id := missing.Header().Get(ledgerHeader)
 	if missing.Code != http.StatusNotFound || id == "" {
@@ -95,7 +129,7 @@ func TestDurableRemediationRecoversAfterLostResponse(t *testing.T) {
 	}
 	store = open(path)
 	defer store.Close()
-	handler = NewHandler(store)
+	handler = authenticatedHandler(store)
 	recovered := call(handler, http.MethodGet, actionPath, id, request)
 	if recovered.Code != http.StatusOK || recovered.Body.String() != committed.Body.String() {
 		t.Fatalf("receipt changed after restart: %d %s", recovered.Code, recovered.Body)
@@ -120,7 +154,7 @@ func TestDurableRemediationRecoversAfterLostResponse(t *testing.T) {
 	}
 	replacement := open(filepath.Join(t.TempDir(), "replacement.bolt"))
 	defer replacement.Close()
-	newHandler := NewHandler(replacement)
+	newHandler := authenticatedHandler(replacement)
 	for _, check := range []struct{ method, path string }{
 		{http.MethodGet, actionPath}, {http.MethodGet, base + "health"},
 		{http.MethodPost, base + "remediations"},
@@ -136,7 +170,7 @@ func TestRemediationHTTPReceiptAndExactReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(store)
+	handler := authenticatedHandler(store)
 	request := approvedHTTPAction()
 	path := "/incidents/diag-db-auth/remediations"
 	created := postAction(t, handler, path, request)
@@ -176,7 +210,7 @@ func TestRemediationHTTPRejectsInvalidRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(store)
+	handler := authenticatedHandler(store)
 	for _, tc := range []struct {
 		name   string
 		path   string
@@ -238,7 +272,7 @@ func TestRemediationReceiptLookupRejectsOtherTargetsAndMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(store)
+	handler := authenticatedHandler(store)
 	for _, tc := range []struct {
 		method string
 		path   string

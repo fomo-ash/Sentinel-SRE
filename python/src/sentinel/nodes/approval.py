@@ -60,6 +60,9 @@ def approval(state: InvestigationState, config: RunnableConfig) -> dict:
         raw_response = interrupt(prompt)
         try:
             response = validate_approval_response(raw_response, proposal, thread_id)
+            trusted_operator = configurable.get("sentinel_operator")
+            if trusted_operator and response["operator_id"] != trusted_operator:
+                raise ValueError("Approval operator does not match the trusted account")
         except (ValueError, ValidationError):
             if attempt == 2:
                 return {

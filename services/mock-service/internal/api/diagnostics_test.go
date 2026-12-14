@@ -67,7 +67,7 @@ func TestIncidentHealthReflectsOnlyTheApprovedMockOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(store)
+	handler := authenticatedHandler(store)
 	read := func(path string) incidents.HealthSnapshot {
 		t.Helper()
 		recorder := httptest.NewRecorder()

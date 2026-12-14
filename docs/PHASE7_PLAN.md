@@ -20,7 +20,7 @@ The opt-in SQLite CLI supports start, inspect, and same-thread approval-only res
 
 ### 2. Recover the mock action across restarts
 
-The Go service supports an opt-in durable ledger. Programmatic recovery uses a persistent graph saver with `durability="sync"` for invoke and resume. The CLI continues to expose only durable approval review while authorization is pending. [Mock ledger configuration](../services/mock-service/README.md#opt-in-durable-mock-ledger)
+The Go service supports an opt-in durable ledger. The CLI and programmatic recovery use a persistent graph saver with `durability="sync"` for invoke and resume. [Mock ledger configuration](../services/mock-service/README.md#opt-in-durable-mock-ledger)
 
 **Files** `python/src/sentinel/nodes/remediate.py`, `tools/remediation.py`, and `services/mock-service/internal/incidents/` with server wiring in `cmd/server/main.go`.
 
@@ -65,7 +65,7 @@ The Go service supports an opt-in durable ledger. Programmatic recovery uses a p
 - [x] **Phase 6 acceptance.** The operator's fresh `diag-db-auth` report matched the independent receipt and restored health reads. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
 - [x] **1. SQLite checkpoints.** Tests cover pause, inspect, same-thread rejection, an unknown thread, a competing decision, unavailable or corrupt storage, and incompatible workflow versions. Account-scoped storage is part of Task 3. [CLI tests](../python/tests/test_cli.py)
 - [x] **2. Mock action recovery.** The integration tests exercise real Python and Go process restarts with a disposable loopback service and a fixture decision recorded by the graph. They cover exit before dispatch, a committed action with a lost response, exit before verification, an unavailable or replaced ledger, terminal replay, and conflicting approval reuse. [Recovery integration tests](../python/tests/test_recovery_integration.py)
-- [ ] **3. Access control.** Bind the operator to the local OS account, enforce thread ownership and inspect/decide permissions, and authenticate the workflow on Go receipt and mutation routes. This gates durable operator execution.
+- [ ] **3. Access control.** Account-private state, thread ownership, OS-bound decisions, and service credentials are implemented. The human-operated durable approval trace remains part of release acceptance. [Local setup](../README.md#configure-local-workflow-authorization)
 - [ ] **4. Telemetry and retention.** Add correlated workflow and service events, define retention and cleanup, and test cleanup around pending approvals, unresolved executions, and replay.
 - [ ] **5. Read-only MCP.** Implement the local stdio server and diagnostic client adapter. Test tool discovery, parity with direct diagnostics, and subprocess failure handling.
 - [ ] **6. Release acceptance.** Record the restart, authorization, verification, and MCP results in a Phase 7 review. Document operator recovery and rollback, and run the full release walkthrough.
