@@ -1,6 +1,6 @@
 # Phase 6 implementation plan: human approval and simulated remediation
 
-Status: **Tasks 1–7 complete; Task 8 implemented with human acceptance pending**. Phase 6 remains opt-in and local. The existing classification-only path and simulated investigation path keep their current behavior. This plan defines eight reviewable tasks in implementation order. It proposes no real infrastructure access, credentials, or automatic remediation.
+All eight tasks are complete. Phase 6 passed acceptance for the opt-in local synthetic workflow on 2026-12-15. [Acceptance review](../python/evaluation/PHASE6_REVIEW.md)
 
 ## Task checklist
 
@@ -114,7 +114,7 @@ Here `config` is the exact `thread_id`, `investigation_mode="simulated"`, and `r
 - Add a local demonstration flow that starts an opt-in simulated investigation, prints the pending proposal, accepts an explicit approve or reject response from a human, and resumes the same thread. Do not auto-approve via a CLI flag, environment variable, model output, or canned example. Show how to inspect the checkpoint and report without displaying secrets.
 - Document the local-only action and receipt contracts, process-local reset behavior, exact run commands, observed fixture IDs, and failure handling. Record an acceptance review with fixture versions, commands and outcomes, approval and rejection traces, action counts, verification results, and limits. Update status only after the behavior exists; keep Phase 6 marked planned until then.
 - **Done when:** a reviewer can run the complete approve, reject, and failed-verification paths locally and can see in the record that no action occurred before an explicit human decision.
-- **Implementation ready:** `python -m sentinel.cli --simulated-remediation` runs only in an interactive terminal, prints the checkpointed proposal and warning, collects typed approve/reject input plus an operator ID, and resumes the same in-memory thread. The default CLI stays read-only. [PHASE6_IMPLEMENTATION.md](PHASE6_IMPLEMENTATION.md) documents the flow and [PHASE6_REVIEW.md](../python/evaluation/PHASE6_REVIEW.md) records Python, Go, fake-client, and loopback rejection checks. A live eligible proposal is paused for a human decision; the checklist remains open until that acceptance trace is recorded.
+- **Accepted on local fixtures.** `python -m sentinel.cli --simulated-remediation` runs only in an interactive terminal, prints the checkpointed proposal and warning, collects typed approve/reject input and an operator ID, and resumes the same in-memory thread. The review records scripted rejection, automated failure checks, and a human approval followed by a matching action receipt and fresh health observation. [Operator guide](PHASE6_IMPLEMENTATION.md) [Acceptance review](../python/evaluation/PHASE6_REVIEW.md)
 
 ## Test files — separate from the eight implementation tasks
 

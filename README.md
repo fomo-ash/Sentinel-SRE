@@ -124,7 +124,7 @@ cd python
 python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate synthetic API database login rejection" --simulated-remediation
 ```
 
-The CLI shows the complete proposal and a pending checkpoint with no approval or action receipt. It waits for a typed `approve` or `reject` decision and a nonblank operator ID. A rejection ends without an action. Approval can apply only the local synthetic database-login restoration, then a fresh incident health read determines whether recovery was verified. The command refuses redirected input and has no auto-approval option. Keep the process open through the decision because checkpoints are in memory. See the [Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) and [acceptance review](python/evaluation/PHASE6_REVIEW.md); a human-operated approval trace is still pending.
+The CLI shows the complete proposal and a pending checkpoint with no approval or action receipt. It waits for a typed `approve` or `reject` decision and a nonblank operator ID. A rejection ends without an action. Approval can apply only the local synthetic database-login restoration, then a fresh incident health read determines whether recovery was verified. The command refuses redirected input and has no auto-approval option. Keep the process open through the decision because checkpoints are in memory. Phase 6 passed acceptance on the local synthetic fixture with a human-operated approval. [Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) [Acceptance review](python/evaluation/PHASE6_REVIEW.md)
 
 ### Resume an approval-only review with SQLite
 

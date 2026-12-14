@@ -4,8 +4,7 @@ Phase 7 is in progress. The branch includes an approval-only SQLite review and a
 
 ## Close Phase 6 acceptance
 
-- [ ] Review the operator's final CLI JSON for `diag-db-auth`. Match the thread and proposal, the recorded `approve` decision and time, the action receipt and approval reference, and the fresh observation with `db_login_restored`. The review already records the matching loopback receipt and health response. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
-- [ ] If the final JSON is unavailable, capture a fresh trace using a clean loopback mock instance and an interactive operator session. Capture the pending checkpoint and lack of a receipt before the operator decides, then save the final CLI report after their explicit approval. Record the result in the review and update the status, roadmap, and decisions when the gate passes.
+- [x] Verify the operator's final `diag-db-auth` report. The fresh trace captured the pending checkpoint, recorded human approval, matching receipt, and restored health on the same thread. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
 
 ## Implementation order
 
@@ -63,7 +62,7 @@ The Go service supports an opt-in durable ledger. Programmatic recovery uses a p
 
 ## Remaining work as of 2026-12-15
 
-- [ ] **Phase 6 acceptance.** Review the operator's final `diag-db-auth` CLI JSON against the recorded receipt and restored health observation. Capture a fresh operator trace if the original report is unavailable. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
+- [x] **Phase 6 acceptance.** The operator's fresh `diag-db-auth` report matched the independent receipt and restored health reads. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
 - [x] **1. SQLite checkpoints.** Tests cover pause, inspect, same-thread rejection, an unknown thread, a competing decision, unavailable or corrupt storage, and incompatible workflow versions. Account-scoped storage is part of Task 3. [CLI tests](../python/tests/test_cli.py)
 - [x] **2. Mock action recovery.** The integration tests exercise real Python and Go process restarts with a disposable loopback service and a fixture decision recorded by the graph. They cover exit before dispatch, a committed action with a lost response, exit before verification, an unavailable or replaced ledger, terminal replay, and conflicting approval reuse. [Recovery integration tests](../python/tests/test_recovery_integration.py)
 - [ ] **3. Access control.** Bind the operator to the local OS account, enforce thread ownership and inspect/decide permissions, and authenticate the workflow on Go receipt and mutation routes. This gates durable operator execution.
