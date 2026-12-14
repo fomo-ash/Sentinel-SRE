@@ -10,6 +10,7 @@ import (
 )
 
 const maxRemediationBodyBytes = 4096
+const ledgerHeader = "X-Sentinel-Ledger-ID"
 
 func writeRemediationError(w http.ResponseWriter, status int, code string) {
 	w.WriteHeader(status)
@@ -32,9 +33,30 @@ func remediationStatus(err error) (int, string) {
 		return http.StatusConflict, "action_id_conflict"
 	case incidents.ApprovalAlreadyUsed:
 		return http.StatusConflict, "approval_already_used"
+	case incidents.LedgerUnavailable:
+		return http.StatusServiceUnavailable, "ledger_unavailable"
 	default:
 		return http.StatusInternalServerError, "remediation_error"
 	}
+}
+
+// checkLedger binds a request to the original durable store. Receipt and health
+// reads without a precondition may discover the store identity.
+func checkLedger(w http.ResponseWriter, r *http.Request, store *incidents.Store, mutation bool) bool {
+	id, err := store.LedgerIdentity()
+	if err != nil {
+		writeRemediationError(w, http.StatusServiceUnavailable, "ledger_unavailable")
+		return false
+	}
+	expected := r.Header.Get(ledgerHeader)
+	if (expected != "" || mutation) && id != expected {
+		writeRemediationError(w, http.StatusPreconditionFailed, "ledger_mismatch")
+		return false
+	}
+	if id != "" {
+		w.Header().Set(ledgerHeader, id)
+	}
+	return true
 }
 
 // remediationHandler accepts one narrowly defined local synthetic action.
@@ -64,6 +86,9 @@ func remediationHandler(store *incidents.Store) http.Handler {
 			writeRemediationError(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
+		if !checkLedger(w, r, store, true) {
+			return
+		}
 		receipt, replayed, err := store.ApplyRemediation(request)
 		if err != nil {
 			status, code := remediationStatus(err)
@@ -90,6 +115,9 @@ func remediationReceiptHandler(store *incidents.Store) http.Handler {
 		actionID := r.PathValue("action_id")
 		if !incidents.ValidActionID(actionID) {
 			writeRemediationError(w, http.StatusBadRequest, "invalid_action_id")
+			return
+		}
+		if !checkLedger(w, r, store, false) {
 			return
 		}
 		if _, exists := store.Health(id); !exists {

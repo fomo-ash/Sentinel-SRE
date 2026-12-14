@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,88 @@ func postAction(t *testing.T, handler http.Handler, path string, request inciden
 	httpRequest.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(recorder, httpRequest)
 	return recorder
+}
+
+func TestDurableRemediationRecoversAfterLostResponse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.bolt")
+	open := func(path string) *incidents.Store {
+		t.Helper()
+		store, err := incidents.OpenDurableStore(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store
+	}
+	store := open(path)
+	request := approvedHTTPAction()
+	base := "/incidents/diag-db-auth/"
+	actionPath := base + "remediations/" + request.ActionID
+	call := func(handler http.Handler, method, path, ledgerID string, action incidents.RemediationRequest) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(action)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(ledgerHeader, ledgerID)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response
+	}
+	handler := NewHandler(store)
+	missing := call(handler, http.MethodGet, actionPath, "", request)
+	id := missing.Header().Get(ledgerHeader)
+	if missing.Code != http.StatusNotFound || id == "" {
+		t.Fatalf("missing receipt: status=%d ledger=%q", missing.Code, id)
+	}
+	if unbound := call(handler, http.MethodPost, base+"remediations", "", request); unbound.Code != http.StatusPreconditionFailed {
+		t.Fatalf("unbound POST returned %d", unbound.Code)
+	}
+	committed := call(handler, http.MethodPost, base+"remediations", id, request)
+	if committed.Code != http.StatusCreated {
+		t.Fatalf("POST did not commit: %d %s", committed.Code, committed.Body)
+	}
+	// Simulate losing this response at the caller, then reopening the service.
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = open(path)
+	defer store.Close()
+	handler = NewHandler(store)
+	recovered := call(handler, http.MethodGet, actionPath, id, request)
+	if recovered.Code != http.StatusOK || recovered.Body.String() != committed.Body.String() {
+		t.Fatalf("receipt changed after restart: %d %s", recovered.Code, recovered.Body)
+	}
+	var receipt incidents.RemediationReceipt
+	if err := json.Unmarshal(recovered.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	health := call(handler, http.MethodGet, base+"health", id, request)
+	var snapshot incidents.HealthSnapshot
+	if err := json.Unmarshal(health.Body.Bytes(), &snapshot); err != nil ||
+		health.Code != http.StatusOK || snapshot.Status != "healthy" || snapshot.ObservedAt != receipt.AppliedAt {
+		t.Fatalf("health overlay was not restored: %d %s", health.Code, health.Body)
+	}
+	replay := call(handler, http.MethodPost, base+"remediations", id, request)
+	if replay.Code != http.StatusOK || replay.Body.String() != committed.Body.String() {
+		t.Fatalf("effect was repeated: %d %s", replay.Code, replay.Body)
+	}
+	request.ActionID = "action-http-different"
+	if reuse := call(handler, http.MethodPost, base+"remediations", id, request); reuse.Code != http.StatusConflict {
+		t.Fatalf("consumed approval was reused: %d %s", reuse.Code, reuse.Body)
+	}
+	replacement := open(filepath.Join(t.TempDir(), "replacement.bolt"))
+	defer replacement.Close()
+	newHandler := NewHandler(replacement)
+	for _, check := range []struct{ method, path string }{
+		{http.MethodGet, actionPath}, {http.MethodGet, base + "health"},
+		{http.MethodPost, base + "remediations"},
+	} {
+		if response := call(newHandler, check.method, check.path, id, request); response.Code != http.StatusPreconditionFailed {
+			t.Fatalf("replacement accepted old ledger ID: %d %s", response.Code, response.Body)
+		}
+	}
 }
 
 func TestRemediationHTTPReceiptAndExactReplay(t *testing.T) {

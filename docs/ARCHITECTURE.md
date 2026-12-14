@@ -14,3 +14,5 @@ Phase 4 uses a validated fixture store and `GET /incidents/{id}/health`, `/metri
 
 The CLI's `--simulated-remediation` path requires an interactive terminal, displays the checkpointed proposal, and collects a typed decision and operator ID before resuming the same in-memory thread. `--checkpoint-db` enables an approval-only SQLite workflow that can inspect and resume a saved thread in a new process. A separate SQLite transaction serializes decision submission across CLI processes. Both workflows use self-reported operator IDs. The default CLI route remains read-only. See [the Phase 6 guide](PHASE6_IMPLEMENTATION.md) and [the SQLite walkthrough](../README.md#resume-an-approval-only-review-with-sqlite).
 
+For durable mock recovery, the workflow saves the action ID, decision ID, and Go ledger identity before dispatch. The Go service commits one durable record and reconstructs the receipt, consumed approval, and incident health overlay from it. Recovery looks up the original action on the same ledger, and verification reads incident health from that ledger. [Mock ledger configuration](../services/mock-service/README.md#opt-in-durable-mock-ledger)
+

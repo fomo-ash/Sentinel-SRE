@@ -19,7 +19,7 @@ from sentinel.nodes.evaluate import evaluate_evidence
 from sentinel.nodes.investigate import DIAGNOSTIC_PLAN, plan_diagnostics, run_diagnostic
 from sentinel.nodes.llm_classify import ClassificationModel, build_llm_classify_node
 from sentinel.nodes.propose_remediation import propose_remediation
-from sentinel.nodes.remediate import build_remediate_node
+from sentinel.nodes.remediate import build_prepare_execution_node, build_remediate_node
 from sentinel.nodes.report import mark_proposal_ready, report_remediation
 from sentinel.nodes.severity_policy import severity_policy
 from sentinel.nodes.verify import build_verify_node
@@ -69,6 +69,7 @@ def receive_incident(state: InvestigationState) -> dict:
         "no_action_reason": None,
         "approval_decision": None,
         "approval_mode": None,
+        "execution_intent": None,
         "execution_receipt": None,
         "execution_failure_reason": None,
         "verification_result": None,
@@ -241,6 +242,7 @@ def build_graph(
     checkpointer: BaseCheckpointSaver | None = None,
 ):
     """Create a fresh graph with the supplied saver or a new in-memory saver."""
+    durable_saver = None if isinstance(checkpointer, InMemorySaver) else checkpointer
     if isinstance(retrieval_top_k, bool) or not isinstance(retrieval_top_k, int):
         raise ValueError("retrieval_top_k must be a positive integer")
     if retrieval_top_k < 1:
@@ -353,7 +355,12 @@ def build_graph(
     workflow.add_node("propose_remediation", propose_remediation)
     workflow.add_node("mark_awaiting_approval", mark_awaiting_approval)
     workflow.add_node("approval", approval)
-    workflow.add_node("remediate", build_remediate_node(remediation_client))
+    workflow.add_node(
+        "prepare_execution", build_prepare_execution_node(remediation_client)
+    )
+    workflow.add_node(
+        "remediate", build_remediate_node(remediation_client, durable_saver)
+    )
     workflow.add_node("verify_remediation", build_verify_node(diagnostic_client))
     workflow.add_node("report_remediation", report_remediation)
     workflow.add_node("mark_proposal_ready", mark_proposal_ready)
@@ -419,6 +426,16 @@ def build_graph(
     workflow.add_edge("mark_awaiting_approval", "approval")
     workflow.add_conditional_edges(
         "approval",
+        route_after_approval,
+        {
+            "execute": (
+                "prepare_execution" if durable_saver is not None else "remediate"
+            ),
+            "report": "report_remediation",
+        },
+    )
+    workflow.add_conditional_edges(
+        "prepare_execution",
         route_after_approval,
         {"execute": "remediate", "report": "report_remediation"},
     )

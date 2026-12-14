@@ -1,0 +1,321 @@
+"""Restart the Python workflow and the isolated loopback Go mock service."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from langgraph.types import Command
+
+from sentinel.config import MOCK_LEDGER_HEADER
+from sentinel.graph import build_graph
+from sentinel.tools.diagnostics import HTTPDiagnosticClient
+from sentinel.tools.remediation import HTTPRemediationClient, RemediationClientError
+
+_INCIDENT = "diag-db-auth"
+_CONFIG = {
+    "configurable": {
+        "thread_id": "recovery-test",
+        "investigation_mode": "simulated",
+        "remediation_mode": "simulated",
+    }
+}
+_INTERRUPTED = 77
+
+
+class RecoveryTransport(httpx.HTTPTransport):
+    """Faults affect only this test worker's view of the real HTTP exchange."""
+
+    def __init__(self, state_dir, fault):
+        super().__init__(trust_env=False)
+        self.state_dir = state_dir
+        self.fault = fault
+
+    def handle_request(self, request):
+        if request.method == "POST":
+            if self.fault == "before_post":
+                os._exit(_INTERRUPTED)
+            with (self.state_dir / "posts").open("a", encoding="utf-8") as journal:
+                journal.write("POST\n")
+            response = super().handle_request(request)
+            if self.fault == "after_commit":
+                assert response.status_code == 201
+                os._exit(_INTERRUPTED)
+            if self.fault == "response_lost":
+                assert response.status_code == 201
+                response.close()
+                (self.state_dir / "committed").touch()
+                assert sys.stdin.readline().strip() == "continue"
+                raise httpx.ReadError("Synthetic response loss", request=request)
+            return response
+        if (
+            self.fault == "before_verification"
+            and request.url.path.endswith("/health")
+            and MOCK_LEDGER_HEADER in request.headers
+        ):
+            os._exit(_INTERRUPTED)
+        return super().handle_request(request)
+
+
+def _worker(state_dir, origin, fault):
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    with (
+        SqliteSaver.from_conn_string(str(state_dir / "review.sqlite3")) as saver,
+        HTTPDiagnosticClient(
+            origin, transport=RecoveryTransport(state_dir, fault)
+        ) as diagnostics,
+        HTTPRemediationClient(
+            _INCIDENT, origin, transport=RecoveryTransport(state_dir, fault)
+        ) as actions,
+    ):
+        graph = build_graph(
+            checkpointer=saver,
+            diagnostic_client=diagnostics,
+            remediation_client=actions,
+        )
+        invocation = None
+        if fault != "recover":
+            result = graph.invoke(
+                {
+                    "incident": {
+                        "id": _INCIDENT,
+                        "service": "api",
+                        "summary": "Synthetic API database login rejection",
+                    }
+                },
+                _CONFIG,
+                durability="sync",
+            )
+            prompt = result["__interrupt__"][0].value
+            proposal = prompt["proposal"]
+            assert not (state_dir / "posts").exists()
+            invocation = Command(
+                resume={
+                    "thread_id": prompt["thread_id"],
+                    "proposal_id": proposal["proposal_id"],
+                    "proposal_fingerprint": proposal["fingerprint"],
+                    "incident_id": proposal["incident_id"],
+                    "service": proposal["service"],
+                    "operator_id": "integration-test-fixture",
+                    "decision": "approve",
+                }
+            )
+        result = graph.invoke(invocation, _CONFIG, durability="sync")
+        print(json.dumps(result["remediation_report"]))
+
+
+@pytest.fixture(scope="module")
+def mock_binary(tmp_path_factory):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    go = shutil.which("go")
+    if go is None:
+        pytest.skip("The recovery integration test requires Go")
+    binary = tmp_path_factory.mktemp("mock-binary") / "mock-server.exe"
+    service = Path(__file__).resolve().parents[2] / "services" / "mock-service"
+    build = subprocess.run(
+        [go, "build", "-o", str(binary), "./cmd/server"],
+        cwd=service,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert build.returncode == 0, build.stderr
+    return binary
+
+
+def _wait_for_file(path, process, read):
+    deadline = time.monotonic() + 25
+    while process.poll() is None and time.monotonic() < deadline:
+        if path.exists() and (value := read(path)):
+            return value
+        time.sleep(0.05)
+    pytest.fail(f"Process {process.pid} did not signal readiness via {path.name}")
+
+
+@contextmanager
+def _mock_service(binary, ledger, port="0"):
+    log = ledger.with_suffix(".log")
+    env = {
+        **os.environ,
+        "SENTINEL_MOCK_SERVICE_PORT": port,
+        "SENTINEL_MOCK_LEDGER_PATH": str(ledger),
+    }
+
+    def address(path):
+        prefix = "mock service listening on "
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if prefix in line:
+                return line.split(prefix, 1)[1]
+        return None
+
+    with log.open("w", encoding="utf-8") as output:
+        with subprocess.Popen([str(binary)], env=env, stderr=output) as process:
+            try:
+                yield "http://" + _wait_for_file(log, process, address)
+            finally:
+                process.kill()
+                process.wait(timeout=10)
+
+
+def _run_worker(state_dir, origin, fault):
+    return subprocess.run(
+        _command(state_dir, origin, fault), capture_output=True, text=True, timeout=45
+    )
+
+
+def _command(state_dir, origin, fault):
+    return [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(state_dir),
+        origin,
+        fault,
+    ]
+
+
+def _snapshot(state_dir):
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    with SqliteSaver.from_conn_string(str(state_dir / "review.sqlite3")) as saver:
+        return build_graph(checkpointer=saver).get_state(_CONFIG)
+
+
+def _read_receipt(origin, snapshot):
+    intent = snapshot.values["execution_intent"]
+    with HTTPRemediationClient(_INCIDENT, origin) as client:
+        return client.get_receipt(intent["action_id"], ledger_id=intent["ledger_id"])
+
+
+def _report(result):
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@pytest.mark.parametrize(
+    ("fault", "storage"),
+    [
+        ("before_post", "running"),
+        ("after_commit", "restarted"),
+        ("before_verification", "restarted"),
+        ("after_commit", "replacement"),
+        ("after_commit", "offline"),
+        ("before_verification", "offline"),
+    ],
+)
+def test_recover_after_python_exit(mock_binary, tmp_path, fault, storage):
+    ledger = tmp_path / "action.bolt"
+    with _mock_service(mock_binary, ledger) as origin:
+        interrupted = _run_worker(tmp_path, origin, fault)
+        assert interrupted.returncode == _INTERRUPTED, interrupted.stderr
+        snapshot = _snapshot(tmp_path)
+        assert snapshot.values["approval_decision"]["decision"] == "approve"
+        original = _read_receipt(origin, snapshot)
+        if fault == "before_verification":
+            assert snapshot.next == ("verify_remediation",)
+            assert snapshot.values["execution_receipt"] == original
+        else:
+            assert snapshot.next == ("remediate",)
+            assert snapshot.values["execution_receipt"] is None
+        assert (original is None) == (fault == "before_post")
+        if storage == "running":
+            assert not (tmp_path / "posts").exists()
+            report = _report(_run_worker(tmp_path, origin, "recover"))
+            assert report["execution_receipt"] == _read_receipt(origin, snapshot)
+
+    if storage == "restarted":
+        with _mock_service(mock_binary, ledger) as restarted:
+            assert _read_receipt(restarted, snapshot) == original
+            report = _report(_run_worker(tmp_path, restarted, "recover"))
+            assert report["execution_receipt"] == original
+    elif storage == "replacement":
+        with _mock_service(mock_binary, tmp_path / "replacement.bolt") as replacement:
+            report = _report(_run_worker(tmp_path, replacement, "recover"))
+            intent = snapshot.values["execution_intent"]
+            with HTTPRemediationClient(_INCIDENT, replacement) as client:
+                assert client.get_receipt(intent["action_id"]) is None
+    elif storage == "offline":
+        report = _report(_run_worker(tmp_path, origin, "recover"))
+
+    if storage in ("running", "restarted"):
+        assert report["outcome"] == "verified"
+        assert report["verification_result"]["status"] == "verified"
+    elif fault == "before_verification":
+        assert report["outcome"] == "verification_unknown"
+        assert report["execution_receipt"] == original
+        assert report["verification_result"]["failure_reason"] in {
+            "timeout",
+            "unavailable",
+        }
+    else:
+        assert report["outcome"] == "execution_unknown"
+        assert report["execution_receipt"] is None
+        assert report["verification_result"] is None
+    assert not _snapshot(tmp_path).next
+    assert (tmp_path / "posts").read_text(encoding="utf-8").splitlines() == ["POST"]
+
+
+def test_reconcile_lost_response_after_go_restart(mock_binary, tmp_path):
+    ledger = tmp_path / "action.bolt"
+    with subprocess_worker_after_go_commit(mock_binary, tmp_path, ledger) as (
+        process,
+        port,
+        snapshot,
+        original,
+    ):
+        with _mock_service(mock_binary, ledger, port) as restarted:
+            assert _read_receipt(restarted, snapshot) == original
+            stdout, stderr = process.communicate("continue\n", timeout=30)
+            assert process.returncode == 0, stderr
+            report = json.loads(stdout)
+            assert report["outcome"] == "verified"
+            assert report["execution_receipt"] == original
+            assert _report(_run_worker(tmp_path, restarted, "recover")) == report
+            with HTTPRemediationClient(_INCIDENT, restarted) as client:
+                with pytest.raises(RemediationClientError, match="conflict"):
+                    client.execute(
+                        snapshot.values["action_proposal"],
+                        snapshot.values["approval_decision"],
+                        "action-recovery-conflict",
+                        ledger_id=snapshot.values["execution_intent"]["ledger_id"],
+                    )
+    assert (tmp_path / "posts").read_text(encoding="utf-8").splitlines() == ["POST"]
+
+
+@contextmanager
+def subprocess_worker_after_go_commit(mock_binary, tmp_path, ledger):
+    with _mock_service(mock_binary, ledger) as origin:
+        process = subprocess.Popen(
+            _command(tmp_path, origin, "response_lost"),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            _wait_for_file(tmp_path / "committed", process, lambda path: path.exists())
+            snapshot = _snapshot(tmp_path)
+            assert snapshot.values["execution_receipt"] is None
+            original = _read_receipt(origin, snapshot)
+            assert original is not None
+        except BaseException:
+            process.kill()
+            process.communicate(timeout=10)
+            raise
+    with process:
+        try:
+            yield process, origin.rsplit(":", 1)[1], snapshot, original
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=10)
+
+
+if __name__ == "__main__":
+    _worker(Path(sys.argv[1]), sys.argv[2], sys.argv[3])

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+MOCK_LEDGER_HEADER = "X-Sentinel-Ledger-ID"
+
 
 @dataclass(frozen=True)
 class Settings:

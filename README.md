@@ -5,7 +5,7 @@ Sentinel is an AI SRE agent for **simulated** incidents, designed with productio
 ## Prerequisites
 
 - Python 3.11+
-- Go 1.22+
+- Go 1.23+
 
 ## Python setup
 

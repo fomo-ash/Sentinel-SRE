@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -10,11 +11,17 @@ import (
 	"github.com/sentinel-sre/mock-service/internal/incidents"
 )
 
-// main validates embedded fixtures before serving read-only routes on loopback.
+// main validates embedded fixtures and optional action state before serving.
 func main() {
-	store, err := incidents.DefaultStore()
+	var store *incidents.Store
+	var err error
+	if path := os.Getenv("SENTINEL_MOCK_LEDGER_PATH"); path != "" {
+		store, err = incidents.OpenDurableStore(path)
+	} else {
+		store, err = incidents.DefaultStore()
+	}
 	if err != nil {
-		log.Fatalf("load synthetic health fixtures: %v", err)
+		log.Fatalf("open synthetic incident store: %v", err)
 	}
 	port := os.Getenv("SENTINEL_MOCK_SERVICE_PORT")
 	if port == "" {
@@ -25,6 +32,13 @@ func main() {
 		Handler:           api.NewHandler(store),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	log.Printf("mock service listening on %s", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		_ = store.Close()
+		log.Fatalf("bind mock service: %v", err)
+	}
+	log.Printf("mock service listening on %s", listener.Addr())
+	err = server.Serve(listener)
+	_ = store.Close()
+	log.Fatal(err)
 }

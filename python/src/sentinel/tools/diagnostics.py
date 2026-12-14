@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from sentinel.config import load_settings
+from sentinel.config import MOCK_LEDGER_HEADER, load_settings
 from sentinel.schemas import DiagnosticFailureCategory, DiagnosticKind
 
 FailureCategory = DiagnosticFailureCategory
@@ -211,6 +211,7 @@ class HTTPDiagnosticClient:
         service: str,
         *,
         limit: int | None = None,
+        ledger_id: str | None = None,
     ) -> dict[str, Any]:
         if not isinstance(kind, str) or kind not in _MODELS:
             raise ValueError("kind must be health, metrics, or logs")
@@ -230,6 +231,9 @@ class HTTPDiagnosticClient:
             response = self._client.get(
                 f"/incidents/{incident_id}/{kind}",
                 params={"limit": limit} if kind == "logs" else None,
+                headers={MOCK_LEDGER_HEADER: ledger_id}
+                if ledger_id is not None
+                else None,
             )
         except httpx.TimeoutException as exc:
             raise DiagnosticReadError("timeout") from exc
@@ -238,7 +242,14 @@ class HTTPDiagnosticClient:
 
         if response.status_code == 404:
             raise DiagnosticReadError("not_found")
-        if 500 <= response.status_code <= 599:
+        if (
+            response.status_code == 412
+            or 500 <= response.status_code <= 599
+            or (
+                ledger_id is not None
+                and response.headers.get(MOCK_LEDGER_HEADER) != ledger_id
+            )
+        ):
             raise DiagnosticReadError("unavailable")
         if response.status_code != 200:
             raise DiagnosticReadError("invalid_response")
@@ -249,3 +260,8 @@ class HTTPDiagnosticClient:
         return validate_diagnostic_response(
             kind, incident_id, service, data, limit=limit
         )
+
+    def read_bound_health(
+        self, incident_id: str, service: str, ledger_id: str
+    ) -> dict[str, Any]:
+        return self.read("health", incident_id, service, ledger_id=ledger_id)

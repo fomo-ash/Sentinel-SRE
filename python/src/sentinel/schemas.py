@@ -235,6 +235,12 @@ class classifySchema(TypedDict):
     uncertainties: list[str]
 
 
+class ExecutionIntent(TypedDict):
+    action_id: str
+    decision_id: str
+    ledger_id: str
+
+
 class InvestigationState(TypedDict):
     incident: IncidentReport
     severity: NotRequired[Severity]
@@ -271,6 +277,7 @@ class InvestigationState(TypedDict):
     no_action_reason: NotRequired[NoActionReason | None]
     approval_decision: NotRequired[ApprovalDecision | None]
     approval_mode: NotRequired[Literal["approval", "simulated"] | None]
+    execution_intent: NotRequired[ExecutionIntent | None]
     execution_receipt: NotRequired[ExecutionReceipt | None]
     execution_failure_reason: NotRequired[ExecutionFailure | None]
     verification_result: NotRequired[VerificationResult | None]

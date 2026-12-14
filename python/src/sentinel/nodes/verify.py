@@ -105,7 +105,16 @@ def build_verify_node(client: DiagnosticClient | None):
             return _result(receipt, "unknown", "stale")
 
         try:
-            raw = client.read("health", receipt["incident_id"], receipt["service"])
+            intent = state.get("execution_intent")
+            if intent is None:
+                raw = client.read("health", receipt["incident_id"], receipt["service"])
+            else:
+                read_bound_health = getattr(client, "read_bound_health", None)
+                if not callable(read_bound_health):
+                    return _result(receipt, "unknown", "unavailable")
+                raw = read_bound_health(
+                    receipt["incident_id"], receipt["service"], intent["ledger_id"]
+                )
             snapshot = validate_diagnostic_response(
                 "health", receipt["incident_id"], receipt["service"], raw
             )

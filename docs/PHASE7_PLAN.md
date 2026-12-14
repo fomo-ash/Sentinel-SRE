@@ -1,6 +1,6 @@
 # Phase 7 implementation plan
 
-Phase 7 is planned. The deliverable is a local Sentinel release that can resume an interrupted synthetic investigation after restart, recover a previously applied mock action, enforce operator permissions, and expose read-only diagnostics through MCP.
+Phase 7 is in progress. The branch includes an approval-only SQLite review and an opt-in durable mock action ledger. The deliverable is a local Sentinel release that can resume an interrupted synthetic investigation after restart, recover a previously applied mock action, enforce operator permissions, and expose read-only diagnostics through MCP.
 
 ## Close Phase 6 acceptance
 
@@ -20,6 +20,8 @@ The opt-in SQLite CLI supports start, inspect, and same-thread approval-only res
 - **Done when** one CLI process pauses and exits, a second opens the same database and resumes the same proposal, and rejection completes with zero action calls. Unknown threads, incompatible state, and unavailable or corrupt storage fail visibly. Serialize resumes for the same thread across CLI processes and test that concurrent or conflicting decisions cannot both advance it.
 
 ### 2. Recover the mock action across restarts
+
+The Go service supports an opt-in durable ledger. Programmatic recovery uses a persistent graph saver with `durability="sync"` for invoke and resume. The CLI continues to expose only durable approval review while authorization is pending. [Mock ledger configuration](../services/mock-service/README.md#opt-in-durable-mock-ledger)
 
 **Files** `python/src/sentinel/nodes/remediate.py`, `tools/remediation.py`, and `services/mock-service/internal/incidents/` with server wiring in `cmd/server/main.go`.
 
@@ -59,6 +61,12 @@ The opt-in SQLite CLI supports start, inspect, and same-thread approval-only res
 - Walk through pause and restart, rejection, human approval followed by lost-response reconciliation, failed verification, and a read-only MCP investigation. Document how to inspect and resume a thread, recover from store failures, and return to the in-memory read-only workflow. Preserve durable records during rollback and disable mutations if their ledger is unavailable.
 - **Done when** the review shows zero effects before approval and after rejection, one effect across replay of an approved action, and a distinct failure or unknown result whenever execution or verification cannot be proved. The release target is the local synthetic system.
 
-## How much work remains
+## Remaining work as of 2026-12-15
 
-Phase 6 needs one operator trace review. Phase 7 has six reviewable deliverables. Checkpointing can land first with a restart-and-reject demonstration. Durable action recovery and access control carry the most implementation and test work because they span Python and Go and must hold across crashes and concurrent resume attempts. Telemetry and retention depend on the storage design. MCP contract work can proceed against the existing read-only client while recovery work is underway.
+- [ ] **Phase 6 acceptance.** Review the operator's final `diag-db-auth` CLI JSON against the recorded receipt and restored health observation. Capture a fresh operator trace if the original report is unavailable. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
+- [x] **1. SQLite checkpoints.** Tests cover pause, inspect, same-thread rejection, an unknown thread, a competing decision, unavailable or corrupt storage, and incompatible workflow versions. Account-scoped storage is part of Task 3. [CLI tests](../python/tests/test_cli.py)
+- [x] **2. Mock action recovery.** The integration tests exercise real Python and Go process restarts with a disposable loopback service and a fixture decision recorded by the graph. They cover exit before dispatch, a committed action with a lost response, exit before verification, an unavailable or replaced ledger, terminal replay, and conflicting approval reuse. [Recovery integration tests](../python/tests/test_recovery_integration.py)
+- [ ] **3. Access control.** Bind the operator to the local OS account, enforce thread ownership and inspect/decide permissions, and authenticate the workflow on Go receipt and mutation routes. This gates durable operator execution.
+- [ ] **4. Telemetry and retention.** Add correlated workflow and service events, define retention and cleanup, and test cleanup around pending approvals, unresolved executions, and replay.
+- [ ] **5. Read-only MCP.** Implement the local stdio server and diagnostic client adapter. Test tool discovery, parity with direct diagnostics, and subprocess failure handling.
+- [ ] **6. Release acceptance.** Record the restart, authorization, verification, and MCP results in a Phase 7 review. Document operator recovery and rollback, and run the full release walkthrough.

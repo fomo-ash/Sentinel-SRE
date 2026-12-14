@@ -50,6 +50,7 @@
 
 - The graph accepts an injected checkpointer. Callers that omit it receive a fresh in-memory saver, and the caller that supplies a saver owns its lifetime.
 - The local SQLite CLI stores versioned approval-only runs. It serializes decision submission across CLI processes and checks the current checkpoint again after reading the operator's input. Operator IDs are still self-reported.
-- Start with opt-in local SQLite graph checkpoints. Persist the mock action ledger and health overlay as a separate atomic store, and verify ledger continuity during recovery. Require trusted local operator identity and a workflow service credential before enabling durable mutation.
+- Use bbolt for the opt-in Go mock action ledger. Commit one record from which the receipt, consumed approval, and overlay can all be restored. Bind the Python execution intent to the persisted decision, stable action ID, and ledger identity before the POST. Verify health through the same ledger. Require synchronous checkpoint durability for programmatic recovery and fail closed if the saved intent cannot be read back. bbolt 1.3.12 requires Go 1.23. [Module requirements](https://raw.githubusercontent.com/etcd-io/bbolt/v1.3.12/go.mod)
+- Require trusted local operator identity and a workflow service credential before enabling durable mutation from the operator CLI.
 - Start MCP over local stdio with three read-only diagnostic tools backed by the existing client contract. Keep operator decisions and synthetic action execution in the workflow. See the [Phase 7 implementation plan](PHASE7_PLAN.md) for the acceptance gates.
 

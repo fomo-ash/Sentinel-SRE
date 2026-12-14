@@ -7,6 +7,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
+from sentinel.config import MOCK_LEDGER_HEADER
 from sentinel.tools.remediation import (
     HTTPRemediationClient,
     RemediationClient,
@@ -171,6 +172,38 @@ def test_timeout_reconciles_with_one_get_and_no_second_post():
     with _client(handler) as client:
         assert client.execute(proposal, approval, _ACTION_ID) == receipt
     assert methods == ["POST", "GET"]
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+def test_lost_durable_response_reconciles_only_against_bound_ledger(replacement):
+    proposal, approval, receipt = _records()
+    ledger_id = "a" * 32
+    calls = []
+
+    def handler(request):
+        bound_id = request.headers.get(MOCK_LEDGER_HEADER)
+        calls.append((request.method, bound_id))
+        if bound_id is None:
+            return httpx.Response(404, headers={MOCK_LEDGER_HEADER: ledger_id})
+        if request.method == "POST":
+            raise httpx.ReadTimeout("lost response", request=request)
+        if replacement:
+            return httpx.Response(412)
+        return httpx.Response(
+            200, headers={MOCK_LEDGER_HEADER: ledger_id}, json=receipt
+        )
+
+    with _client(handler) as client:
+        assert client.get_ledger_id(_ACTION_ID) == ledger_id
+        if replacement:
+            with pytest.raises(RemediationClientError, match="execution_unknown"):
+                client.execute(proposal, approval, _ACTION_ID, ledger_id=ledger_id)
+        else:
+            assert (
+                client.execute(proposal, approval, _ACTION_ID, ledger_id=ledger_id)
+                == receipt
+            )
+    assert calls == [("GET", None), ("POST", ledger_id), ("GET", ledger_id)]
 
 
 def test_server_error_reconciles_by_receipt_lookup():

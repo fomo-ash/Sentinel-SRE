@@ -4,6 +4,7 @@ import hashlib
 from datetime import UTC, datetime
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import ValidationError
 
 from sentinel.nodes.propose_remediation import propose_remediation
@@ -17,7 +18,11 @@ from sentinel.schemas import (
     validate_approval_decision,
     validate_execution_receipt,
 )
-from sentinel.tools.remediation import RemediationClient, RemediationClientError
+from sentinel.tools.remediation import (
+    DurableRemediationClient,
+    RemediationClient,
+    RemediationClientError,
+)
 
 
 def _action_id(thread_id: str, proposal: ActionProposal) -> str:
@@ -54,41 +59,66 @@ def _unknown(reason: ExecutionFailure | None = None) -> dict:
     }
 
 
-def build_remediate_node(client: RemediationClient | None):
+def _approved_action(
+    state: InvestigationState, config: RunnableConfig
+) -> tuple[ActionProposal, ApprovalDecision, str]:
+    configurable = config.get("configurable", {})
+    if (
+        configurable.get("remediation_mode") != "simulated"
+        or state.get("approval_mode") != "simulated"
+    ):
+        raise ValueError("Simulated remediation requires the checkpointed mode")
+    # Recompute the proposal so changing the evidence cannot redirect approval.
+    proposal = validate_action_proposal(state["action_proposal"], state)
+    if propose_remediation(state)["action_proposal"] != proposal:
+        raise ValueError("Proposal no longer matches current evidence")
+    approval = validate_approval_decision(state["approval_decision"], proposal, state)
+    if (
+        state.get("remediation_outcome") != "approved"
+        or approval["decision"] != "approve"
+        or datetime.fromisoformat(approval["decided_at"].replace("Z", "+00:00"))
+        > datetime.now(UTC)
+    ):
+        raise ValueError("No valid recorded approval")
+    thread_id = configurable.get("thread_id")
+    if not isinstance(thread_id, str) or not thread_id.strip() or len(thread_id) > 128:
+        raise ValueError("Missing workflow thread")
+    return proposal, approval, _action_id(thread_id, proposal)
+
+
+def build_prepare_execution_node(client: RemediationClient | None):
+    def prepare_execution(state: InvestigationState, config: RunnableConfig) -> dict:
+        if not isinstance(client, DurableRemediationClient):
+            return _unknown("unavailable")
+        try:
+            _, approval, action_id = _approved_action(state, config)
+            ledger_id = client.get_ledger_id(action_id)
+        except RemediationClientError:
+            return _unknown("unavailable")
+        except Exception:
+            return _unknown("invalid_response")
+        return {
+            "execution_intent": {
+                "action_id": action_id,
+                "decision_id": approval["decision_id"],
+                "ledger_id": ledger_id,
+            },
+        }
+
+    return prepare_execution
+
+
+def build_remediate_node(
+    client: RemediationClient | None, durable_saver: BaseCheckpointSaver | None = None
+):
     """Bind the injected client without constructing one for default graph runs."""
 
     def remediate(state: InvestigationState, config: RunnableConfig) -> dict:
-        configurable = config.get("configurable", {})
-        if (
-            configurable.get("remediation_mode") != "simulated"
-            or state.get("approval_mode") != "simulated"
-            or client is None
-        ):
+        if client is None:
             raise ValueError("Simulated remediation requires an injected action client")
 
-        # Recompute the pure policy proposal so a changed checkpoint cannot
-        # substitute a different action or evidence after the human decision.
         try:
-            proposal = validate_action_proposal(state["action_proposal"], state)
-            if propose_remediation(state)["action_proposal"] != proposal:
-                raise ValueError("Proposal no longer matches current evidence")
-            approval = validate_approval_decision(
-                state["approval_decision"], proposal, state
-            )
-            if (
-                state.get("remediation_outcome") != "approved"
-                or approval["decision"] != "approve"
-                or datetime.fromisoformat(approval["decided_at"].replace("Z", "+00:00"))
-                > datetime.now(UTC)
-            ):
-                raise ValueError("No valid recorded approval")
-            thread_id = configurable.get("thread_id")
-            if (
-                not isinstance(thread_id, str)
-                or not thread_id.strip()
-                or len(thread_id) > 128
-            ):
-                raise ValueError("Missing workflow thread")
+            proposal, approval, action_id = _approved_action(state, config)
         except (KeyError, TypeError, ValueError, ValidationError):
             return {
                 "execution_receipt": None,
@@ -96,7 +126,33 @@ def build_remediate_node(client: RemediationClient | None):
                 "remediation_outcome": "execution_failed",
             }
 
-        action_id = _action_id(thread_id, proposal)
+        ledger_options = {}
+        intent = state.get("execution_intent")
+        if durable_saver is not None or intent is not None:
+            if (
+                durable_saver is None
+                or not isinstance(client, DurableRemediationClient)
+                or not isinstance(intent, dict)
+                or intent.get("action_id") != action_id
+                or intent.get("decision_id") != approval["decision_id"]
+                or not isinstance(intent.get("ledger_id"), str)
+                or not intent["ledger_id"]
+            ):
+                return _unknown("unavailable")
+            try:
+                # Check the actual persisted head, even if invoked with async writes.
+                saved = durable_saver.get_tuple(
+                    {"configurable": {"thread_id": config["configurable"]["thread_id"]}}
+                )
+                values = saved.checkpoint["channel_values"] if saved else {}
+            except Exception:
+                return _unknown("unavailable")
+            if (
+                values.get("execution_intent") != intent
+                or values.get("approval_decision") != approval
+            ):
+                return _unknown("unavailable")
+            ledger_options = {"ledger_id": intent["ledger_id"]}
         checkpoint_receipt = state.get("execution_receipt")
         if checkpoint_receipt is not None:
             try:
@@ -115,7 +171,7 @@ def build_remediate_node(client: RemediationClient | None):
         # This read is essential on replay: the POST may have applied its
         # effect before the graph checkpointed the returned receipt.
         try:
-            prior = client.get_receipt(action_id)
+            prior = client.get_receipt(action_id, **ledger_options)
             if prior is not None:
                 receipt = _check_receipt(prior, action_id, proposal, approval)
                 return {
@@ -132,7 +188,7 @@ def build_remediate_node(client: RemediationClient | None):
             return _unknown("invalid_response")
 
         try:
-            receipt = client.execute(proposal, approval, action_id)
+            receipt = client.execute(proposal, approval, action_id, **ledger_options)
             receipt = _check_receipt(receipt, action_id, proposal, approval)
         except RemediationClientError as exc:
             if exc.category in ("rejected", "conflict"):
