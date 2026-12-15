@@ -16,3 +16,5 @@ The CLI derives the operator ID from the process OS account and requires an inte
 
 For durable mock recovery, the workflow saves the action ID, decision ID, and Go ledger identity before dispatch. The Go service commits one durable record and reconstructs the receipt, consumed approval, and incident health overlay from it. Recovery looks up the original action on the same ledger, and verification reads incident health from that ledger. [Mock ledger configuration](../services/mock-service/README.md#opt-in-durable-mock-ledger)
 
+Workflow audit and Go events correlate through the action ID. Checkpoint retention removes only closed threads beyond the local retention window and keeps the ledger available for replay. An optional MCP subprocess exposes three read-only tools and uses the same validation and call budget as the direct HTTP adapter. [Operator guide](../README.md#audit-and-retain-local-reviews) [MCP setup](../README.md#use-read-only-mcp-diagnostics)
+

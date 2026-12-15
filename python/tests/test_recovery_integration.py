@@ -1,5 +1,6 @@
 """Restart the Python workflow and the isolated loopback Go mock service."""
 
+import asyncio
 import json
 import os
 import shutil
@@ -16,7 +17,8 @@ from langgraph.types import Command
 from sentinel.config import MOCK_LEDGER_HEADER
 from sentinel.graph import build_graph
 from sentinel.local_auth import initialize_state
-from sentinel.tools.diagnostics import HTTPDiagnosticClient
+from sentinel.tools.diagnostic_mcp import MCPDiagnosticClient
+from sentinel.tools.diagnostics import DiagnosticReadError, HTTPDiagnosticClient
 from sentinel.tools.remediation import HTTPRemediationClient, RemediationClientError
 
 _INCIDENT = "diag-db-auth"
@@ -332,6 +334,67 @@ def subprocess_worker_after_go_commit(mock_binary, tmp_path, ledger):
             if process.poll() is None:
                 process.kill()
                 process.communicate(timeout=10)
+
+
+def test_stdio_mcp_matches_direct_diagnostics(mock_binary, tmp_path):
+    pytest.importorskip("mcp")
+    from mcp import Client, StdioServerParameters
+
+    async def discover(origin):
+        from mcp.shared.exceptions import MCPError
+
+        parameters = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "sentinel.tools.diagnostic_mcp", "--origin", origin],
+        )
+        async with Client(parameters, read_timeout_seconds=10) as client:
+            tools = await client.list_tools()
+            assert {tool.name for tool in tools.tools} == {
+                "incident_health",
+                "incident_metrics",
+                "incident_logs",
+            }
+            for tool in tools.tools:
+                assert tool.annotations.read_only_hint is True
+            try:
+                response = await client.call_tool("restore_simulated_db_login", {})
+            except MCPError:
+                return
+            assert response.is_error
+
+    def investigate(client):
+        graph = build_graph(diagnostic_client=client)
+        return graph.invoke(
+            {
+                "incident": {
+                    "id": _INCIDENT,
+                    "service": "api",
+                    "summary": "API login fails",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "mcp-parity",
+                    "investigation_mode": "simulated",
+                }
+            },
+        )
+
+    with _mock_service(mock_binary, tmp_path / "mcp.bolt") as origin:
+        asyncio.run(discover(origin))
+        with HTTPDiagnosticClient(origin) as direct, MCPDiagnosticClient(origin) as mcp:
+            for kind in ("health", "metrics", "logs"):
+                assert mcp.read(kind, _INCIDENT, "api") == direct.read(
+                    kind, _INCIDENT, "api"
+                )
+            with pytest.raises(DiagnosticReadError, match="not_found") as error:
+                mcp.read("health", "diag-unknown", "api")
+            assert error.value.category == "not_found"
+            expected = investigate(direct)
+            actual = investigate(mcp)
+    for field in ("evidence", "diagnosis", "diagnostic_failures", "tool_call_count"):
+        assert actual[field] == expected[field]
+    assert actual["diagnosis"]["status"] == "supported"
 
 
 if __name__ == "__main__":

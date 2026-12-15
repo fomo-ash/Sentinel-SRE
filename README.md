@@ -115,6 +115,17 @@ python -m sentinel.cli --id diag-degraded --service api --summary "API requests 
 
 The default CLI prints final policy severity, current-incident evidence with stable source references, diagnostic failures, the number of actual HTTP attempts, total diagnostic latency, a stop reason, and a structured diagnosis. `diag-db-auth` for `api` demonstrates a `supported` database login rejection with health and log citations; the other original fixtures remain `inconclusive`. The rule identifies the observed failure mechanism, while why the login was rejected remains unresolved. `unknown` severity is possible even when diagnostics show degradation because severity policy uses the reported incident facts, not the diagnostic fixture. The available fixture IDs are `diag-healthy`, `diag-degraded`, `diag-db-auth`, and the separate Phase 5 challenge `diag-db-auth-alt` for `api`, and `diag-missing` and `diag-unhealthy` for `worker`. Each CLI run uses a fresh in-memory checkpoint thread. This default command changes no service state.
 
+### Use read-only MCP diagnostics
+
+With the mock service running, install the MCP extra and opt in to the local stdio adapter. It supports the same health, metrics, and logs reads and uses the same investigation limits as the HTTP adapter.
+
+```powershell
+python -m pip install -e '.[mcp]'
+python -m sentinel.cli --diagnostics-mcp --id diag-db-auth --service api --summary 'Investigate synthetic login rejection'
+```
+
+An MCP host can start `python -m sentinel.tools.diagnostic_mcp --origin http://127.0.0.1:8080` over stdio. The server exposes `incident_health`, `incident_metrics`, and `incident_logs`. [MCP Python SDK](https://py.sdk.modelcontextprotocol.io/v2/)
+
 ### Review a local synthetic action
 
 Configure a local workflow credential before running an action review. With the Go service running, start the operator flow in an **interactive terminal**:
@@ -168,6 +179,12 @@ python -m sentinel.retention $sentinelDb --apply
 ```
 
 The first retention command previews completed checkpoints older than 30 days. `--apply` deletes those checkpoints. Retire a pending proposal by opening the same thread and choosing `reject`. Leave unresolved executions and verification results available for review. Keep the active mock ledger and its deduplication records for the lifetime of the installation and any restorable checkpoint backups. Rotate audit files after their writers stop and remove inactive files after 30 days. Apply the same access protections and retention window to checkpoint and audit backups.
+
+### Recover or roll back a local workflow
+
+Use `--inspect-thread` first to see the pending proposal, saved decision or receipt, or terminal report. Reopen the original Go ledger and use the same account, credential, checkpoint database, and thread ID with `--resume-thread`. A pending proposal requires an interactive decision. An interrupted approved action reconciles its original action ID before dispatch or verification. A terminal `execution_unknown` or `verification_unknown` report needs review of the preserved receipt and health evidence before any new remediation is considered.
+
+Preserve the SQLite database, its sidecars, and the current Go ledger when stopping a run or rolling back. Restart the mock service without `SENTINEL_WORKFLOW_TOKEN_FILE` to disable receipt and mutation routes and use the default CLI for read-only investigations. Keep backup files account-private. Restore mutation capability only with the current ledger and matching credential. An older ledger copy may be inspected offline alongside its checkpoint backup.
 
 Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
 

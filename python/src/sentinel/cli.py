@@ -15,7 +15,12 @@ from sentinel.config import checkpoint_database
 from sentinel.graph import build_graph
 from sentinel.local_auth import operator_identity, workflow_token
 from sentinel.state_ops import checkpoint_lock
-from sentinel.tools.diagnostics import DiagnosticClient, HTTPDiagnosticClient
+from sentinel.tools.diagnostic_mcp import MCPDiagnosticClient
+from sentinel.tools.diagnostics import (
+    DiagnosticClient,
+    DiagnosticReadError,
+    HTTPDiagnosticClient,
+)
 from sentinel.tools.remediation import HTTPRemediationClient, RemediationClient
 
 _CHECKPOINT_VERSION = 2
@@ -342,6 +347,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--service", help="Service in the fixture")
     parser.add_argument("--summary", help="Reported incident summary")
     parser.add_argument(
+        "--diagnostics-mcp",
+        action="store_true",
+        help="Use local MCP for read-only diagnostics",
+    )
+    parser.add_argument(
         "--simulated-remediation",
         action="store_true",
         help="Interactively review one local synthetic action",
@@ -379,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.resume_thread is not None and not sys.stdin.isatty():
         parser.error("resuming a saved review requires an interactive terminal")
+    if args.diagnostics_mcp and (args.checkpoint_db or args.simulated_remediation):
+        parser.error("MCP diagnostics require a read-only investigation")
     if args.simulated_remediation and not args.checkpoint_db and not sys.stdin.isatty():
         parser.error("simulated remediation requires an interactive terminal")
     if args.checkpoint_db is not None:
@@ -389,7 +401,10 @@ def main(argv: list[str] | None = None) -> int:
         except (sqlite3.Error, OSError):
             parser.error("Checkpoint database is unavailable, invalid, or busy")
     try:
-        with HTTPDiagnosticClient() as diagnostic_client:
+        diagnostic_factory = (
+            MCPDiagnosticClient if args.diagnostics_mcp else HTTPDiagnosticClient
+        )
+        with diagnostic_factory() as diagnostic_client:
             if args.simulated_remediation:
                 # This client is constructed only after explicit CLI opt-in.
                 with HTTPRemediationClient(
@@ -406,6 +421,8 @@ def main(argv: list[str] | None = None) -> int:
             report = _read_only(args, diagnostic_client)
     except ValueError as exc:
         parser.error(str(exc))
+    except DiagnosticReadError as exc:
+        parser.error(f"Diagnostic adapter is {exc.category}")
     print(json.dumps(report, indent=2))
     return 0
 
