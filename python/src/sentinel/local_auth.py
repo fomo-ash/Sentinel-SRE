@@ -40,16 +40,24 @@ def _private(path: Path, *, directory: bool) -> None:
             raise ValueError("Sentinel state must be private to the current OS account")
         return
 
+    import pywintypes
     import win32security
 
     owner = operator_identity()
     allowed = {owner, "S-1-5-18", "S-1-5-32-544"}  # Local System and Administrators.
-    descriptor = win32security.GetNamedSecurityInfo(
-        str(path),
-        win32security.SE_FILE_OBJECT,
-        win32security.OWNER_SECURITY_INFORMATION
-        | win32security.DACL_SECURITY_INFORMATION,
-    )
+    try:
+        descriptor = win32security.GetNamedSecurityInfo(
+            str(path),
+            win32security.SE_FILE_OBJECT,
+            win32security.OWNER_SECURITY_INFORMATION
+            | win32security.DACL_SECURITY_INFORMATION,
+        )
+    except pywintypes.error as exc:
+        if exc.winerror in (2, 3):
+            raise FileNotFoundError from exc
+        raise ValueError(
+            "Unable to verify Windows permissions on Sentinel state"
+        ) from exc
     dacl = descriptor.GetSecurityDescriptorDacl()
     actual_owner = win32security.ConvertSidToStringSid(
         descriptor.GetSecurityDescriptorOwner()

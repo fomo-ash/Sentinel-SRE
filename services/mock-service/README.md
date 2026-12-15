@@ -18,7 +18,9 @@ The action overlays only `diag-db-auth` incident health with a new `db_login_res
 
 ## Opt-in durable mock ledger
 
-For local recovery testing, set `SENTINEL_MOCK_LEDGER_PATH` to a `.bolt` file in a private directory. A single Go process owns the file at a time. On restart, reopen the same file to recover the original receipt, consumed approval, and synthetic health overlay. A fresh file gets a new ledger ID. Bound action, receipt, and health requests reject a different ledger with HTTP 412. The ledger ID identifies the store and provides no operator authentication. Preserve the current file during recovery. Restoring an older copy with the same ledger ID is outside the recovery contract. The durable operator CLI remains approval-only pending access controls.
+For local recovery testing, set `SENTINEL_MOCK_LEDGER_PATH` to a `.bolt` file in a private directory. A single Go process owns the file at a time. On restart, reopen the same file to recover the original receipt, consumed approval, and synthetic health overlay. A fresh file gets a new ledger ID. Bound action, receipt, and health requests reject a different ledger with HTTP 412. Preserve the current file during recovery. The recovery contract requires the current ledger file rather than an older copy with the same identity.
+
+Set `SENTINEL_WORKFLOW_TOKEN_FILE` to the private credential provisioned by `python -m sentinel.local_auth`. The mutation and receipt routes require this credential. The mock server keeps health, metrics, and logs available for local investigation. [Authorization setup](../../README.md#configure-local-workflow-authorization)
 
 With the Python `dev` and `sqlite` extras installed, run `python -m pytest -q tests/test_recovery_integration.py` from `python/`. The tests build the Go mock service and use temporary storage and a dedicated loopback listener.
 

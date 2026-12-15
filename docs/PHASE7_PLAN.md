@@ -1,6 +1,6 @@
 # Phase 7 implementation plan
 
-Phase 7 is in progress. The branch includes an approval-only SQLite review and an opt-in durable mock action ledger. The deliverable is a local Sentinel release that can resume an interrupted synthetic investigation after restart, recover a previously applied mock action, enforce operator permissions, and expose read-only diagnostics through MCP.
+Phase 7 is in release review. SQLite supplies approval-only and durable execution modes with OS-account ownership. The Go mock service supports durable receipts, and MCP exposes read-only diagnostics. [Release review](../python/evaluation/PHASE7_REVIEW.md)
 
 ## Close Phase 6 acceptance
 
@@ -68,4 +68,4 @@ The Go service supports an opt-in durable ledger. The CLI and programmatic recov
 - [ ] **3. Access control.** Account-private state, thread ownership, OS-bound decisions, and service credentials are implemented. The human-operated durable approval trace remains part of release acceptance. [Local setup](../README.md#configure-local-workflow-authorization)
 - [x] **4. Telemetry and retention.** Workflow and mock service events correlate by action ID. Checkpoint cleanup previews completed threads older than 30 days, preserves pending or unresolved threads, and keeps ledger deduplication data available for replay. [Operator guide](../README.md#audit-and-retain-local-reviews)
 - [x] **5. Read-only MCP.** The local stdio server and client pass discovery, direct fixture and investigation parity, malformed results, timeout and retry budget, and subprocess exit tests. [MCP setup](../README.md#use-read-only-mcp-diagnostics)
-- [ ] **6. Release acceptance.** Record the restart, authorization, verification, and MCP results in a Phase 7 review. Document operator recovery and rollback, and run the full release walkthrough.
+- [ ] **6. Release acceptance.** The review records automated coverage and the live pre-approval check. The human-operated lost-response recovery trace completes the release gate. [Release review](../python/evaluation/PHASE7_REVIEW.md)

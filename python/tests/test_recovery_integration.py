@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -16,7 +17,8 @@ from langgraph.types import Command
 
 from sentinel.config import MOCK_LEDGER_HEADER
 from sentinel.graph import build_graph
-from sentinel.local_auth import initialize_state
+from sentinel.local_auth import initialize_state, operator_identity
+from sentinel.retention import prune_checkpoints
 from sentinel.tools.diagnostic_mcp import MCPDiagnosticClient
 from sentinel.tools.diagnostics import DiagnosticReadError, HTTPDiagnosticClient
 from sentinel.tools.remediation import HTTPRemediationClient, RemediationClientError
@@ -63,12 +65,43 @@ class RecoveryTransport(httpx.HTTPTransport):
             and MOCK_LEDGER_HEADER in request.headers
         ):
             os._exit(_INTERRUPTED)
+        if (
+            self.fault == "stale_verification"
+            and request.url.path.endswith("/health")
+            and MOCK_LEDGER_HEADER in request.headers
+        ):
+            return httpx.Response(
+                200,
+                headers={MOCK_LEDGER_HEADER: request.headers[MOCK_LEDGER_HEADER]},
+                json={
+                    "incident_id": _INCIDENT,
+                    "service": "api",
+                    "observed_at": "2026-01-01T00:20:00Z",
+                    "status": "healthy",
+                    "checks": [
+                        {
+                            "id": "db_login_restored",
+                            "status": "healthy",
+                            "detail": "Fixture with a stale timestamp.",
+                        }
+                    ],
+                },
+            )
         return super().handle_request(request)
 
 
 def _worker(state_dir, origin, fault):
     from langgraph.checkpoint.sqlite import SqliteSaver
 
+    operator = operator_identity()
+    config = {
+        "configurable": {**_CONFIG["configurable"], "sentinel_operator": operator},
+        "metadata": {
+            "sentinel_checkpoint_version": 2,
+            "sentinel_owner": operator,
+            "sentinel_remediation_mode": "simulated",
+        },
+    }
     with (
         SqliteSaver.from_conn_string(str(state_dir / "review.sqlite3")) as saver,
         HTTPDiagnosticClient(
@@ -96,7 +129,7 @@ def _worker(state_dir, origin, fault):
                         "summary": "Synthetic API database login rejection",
                     }
                 },
-                _CONFIG,
+                config,
                 durability="sync",
             )
             prompt = result["__interrupt__"][0].value
@@ -109,11 +142,11 @@ def _worker(state_dir, origin, fault):
                     "proposal_fingerprint": proposal["fingerprint"],
                     "incident_id": proposal["incident_id"],
                     "service": proposal["service"],
-                    "operator_id": "integration-test-fixture",
-                    "decision": "approve",
+                    "operator_id": operator,
+                    "decision": "reject" if fault == "reject" else "approve",
                 }
             )
-        result = graph.invoke(invocation, _CONFIG, durability="sync")
+        result = graph.invoke(invocation, config, durability="sync")
         print(json.dumps(result["remediation_report"]))
 
 
@@ -175,7 +208,7 @@ def _mock_service(binary, ledger, port="0"):
 
 def _run_worker(state_dir, origin, fault):
     return subprocess.run(
-        _command(state_dir, origin, fault), capture_output=True, text=True, timeout=45
+        _command(state_dir, origin, fault), capture_output=True, text=True, timeout=90
     )
 
 
@@ -279,6 +312,7 @@ def test_recover_after_python_exit(mock_binary, tmp_path, fault, storage):
 
 
 def test_reconcile_lost_response_after_go_restart(mock_binary, tmp_path):
+    tmp_path = initialize_state(tmp_path / "account").parent
     ledger = tmp_path / "action.bolt"
     with subprocess_worker_after_go_commit(mock_binary, tmp_path, ledger) as (
         process,
@@ -293,6 +327,9 @@ def test_reconcile_lost_response_after_go_restart(mock_binary, tmp_path):
             report = json.loads(stdout)
             assert report["outcome"] == "verified"
             assert report["execution_receipt"] == original
+            cutoff = datetime.fromisoformat(_snapshot(tmp_path).created_at)
+            database = str(tmp_path / "review.sqlite3")
+            assert prune_checkpoints(database, cutoff, apply=True) == []
             assert _report(_run_worker(tmp_path, restarted, "recover")) == report
             with HTTPRemediationClient(
                 _INCIDENT, restarted, token=_token(tmp_path)
@@ -304,7 +341,35 @@ def test_reconcile_lost_response_after_go_restart(mock_binary, tmp_path):
                         "action-recovery-conflict",
                         ledger_id=snapshot.values["execution_intent"]["ledger_id"],
                     )
+            assert prune_checkpoints(
+                database, cutoff + timedelta(seconds=1), apply=True
+            ) == [_CONFIG["configurable"]["thread_id"]]
+            assert _read_receipt(restarted, snapshot, tmp_path) == original
     assert (tmp_path / "posts").read_text(encoding="utf-8").splitlines() == ["POST"]
+
+
+@pytest.mark.parametrize("scenario", ["reject", "stale_verification"])
+def test_durable_reports_distinguish_rejection_and_failed_verification(
+    mock_binary, tmp_path, scenario
+):
+    with _mock_service(mock_binary, tmp_path / "action.bolt") as origin:
+        report = _report(_run_worker(tmp_path, origin, scenario))
+        if scenario == "reject":
+            assert report["outcome"] == "rejected"
+            assert report["execution_receipt"] is None
+            assert not (tmp_path / "posts").exists()
+            with HTTPDiagnosticClient(origin) as diagnostics:
+                assert (
+                    diagnostics.read("health", _INCIDENT, "api")["status"]
+                    == "unhealthy"
+                )
+        else:
+            assert report["outcome"] == "verification_failed"
+            assert report["verification_result"]["failure_reason"] == "stale"
+            assert report["execution_receipt"] == _read_receipt(
+                origin, _snapshot(tmp_path), tmp_path
+            )
+            assert (tmp_path / "posts").read_text().splitlines() == ["POST"]
 
 
 @contextmanager

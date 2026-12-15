@@ -1,6 +1,6 @@
 # Phase 6 local operator guide
 
-Phase 6 is a simulated incident workflow. It reads fixed local observations, proposes one allowlisted synthetic action, interrupts for a human decision, and can change only the loopback mock service's in-memory health overlay. It does not rotate credentials or contact real infrastructure. The operator identifier is self-reported; authenticated identity and durable checkpoints are Phase 7 work.
+Phase 6 uses fixed local observations and proposes one allowlisted synthetic action for human review. The original run used process-local state and a self-reported operator ID. On the current branch, first configure the workflow credential and use the local OS account for the decision. [Current setup](../README.md#configure-local-workflow-authorization)
 
 ## Run the local service and operator flow
 
@@ -19,7 +19,7 @@ python -m pip install -e .
 python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate synthetic API database login rejection" --simulated-remediation
 ```
 
-The CLI prints the complete proposal, its evidence IDs and fingerprint, the new thread ID, and a checkpoint summary showing no approval or receipt. It waits for `approve` or `reject` and then a nonblank operator ID. Entering anything else, closing input, or declining to supply an operator ID never records an approval. The command has no approval flag, environment shortcut, or canned decision. It refuses redirected input because remediation review requires an interactive terminal. The default CLI command without `--simulated-remediation` remains read-only.
+The CLI prints the complete proposal, its evidence IDs and fingerprint, the new thread ID, and a checkpoint summary showing no approval or receipt. It waits for `approve` or `reject` from an interactive terminal and records the current OS account as the operator. The default CLI command runs a read-only investigation.
 
 The CLI resumes `Command(resume=...)` with the same `thread_id`, proposal ID, fingerprint, incident, service, decision, and operator ID. The graph supplies the decision ID and time and checkpoints the decision before its separate action node can run. A rejected decision ends with a report and no action. An approved decision in this mode can send one local action request, look up the receipt by the stable action ID, read incident health again, and report the verification outcome. Keep the CLI process open until the decision and report are complete: `InMemorySaver` cannot resume a pending thread after process restart.
 
@@ -54,4 +54,4 @@ ruff format --check src tests evaluation retrieval
 go test -count=1 ./...
 ```
 
-The Python tests use fake clients and HTTP transports, including approve, reject, replay, and failed-verification paths. A live approval must be made by a human inspecting the exact pending proposal. See [PHASE6_REVIEW.md](../python/evaluation/PHASE6_REVIEW.md) for the recorded checks and remaining acceptance status.
+The Python tests use fake clients and HTTP transports, including approve, reject, replay, and failed-verification paths. A live approval requires a human inspecting the exact pending proposal. [Acceptance review](../python/evaluation/PHASE6_REVIEW.md)

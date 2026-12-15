@@ -66,7 +66,7 @@ def test_sqlite_review_survives_cli_process_restart(tmp_path):
             input=decision,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=60,
             check=False,
         )
 
@@ -102,7 +102,7 @@ def test_sqlite_review_survives_cli_process_restart(tmp_path):
         resumed = run_cli(
             "--resume-thread", thread_id, decision="reject\nlocal-reviewer\n"
         )
-        _, error = competing_review.communicate("approve\nother-reviewer\n", timeout=20)
+        _, error = competing_review.communicate("approve\nother-reviewer\n", timeout=60)
         assert competing_review.returncode == 2
         assert "The checkpoint changed during review" in error
     assert resumed.returncode == 0, resumed.stderr

@@ -38,21 +38,25 @@ def checkpoint_database(path: str) -> Path:
         database.name + ".lock.sqlite3",
         database.name + ".lock.sqlite3-journal",
     ):
+        candidate = database.with_name(name)
         try:
-            info = database.with_name(name).lstat()
+            info = candidate.lstat()
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or (
+                    getattr(info, "st_file_attributes", 0)
+                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                )
+                or (os.name != "nt" and info.st_uid != os.geteuid())
+            ):
+                raise ValueError(
+                    "Checkpoint database requires account-owned local files"
+                )
+            if os.name == "nt":
+                require_private_file(candidate)
         except FileNotFoundError:
+            # Another SQLite process can close and remove a sidecar during inspection.
             continue
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or (
-                getattr(info, "st_file_attributes", 0)
-                & stat.FILE_ATTRIBUTE_REPARSE_POINT
-            )
-            or (os.name != "nt" and info.st_uid != os.geteuid())
-        ):
-            raise ValueError("Checkpoint database requires account-owned local files")
-        if os.name == "nt":
-            require_private_file(database.with_name(name))
     return database
 
 
