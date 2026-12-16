@@ -63,6 +63,36 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                     else observed_at
                 ),
                 "observation": observation[:320],
+                **(
+                    {
+                        "measurement": {
+                            key: item[key]
+                            for key in (
+                                "name",
+                                "value",
+                                "unit",
+                                "window",
+                                "window_start",
+                                "window_end",
+                                "request_count",
+                            )
+                            if key in item
+                        }
+                    }
+                    if kind == "metrics"
+                    and result.get("source_type") == "observability"
+                    else {}
+                ),
+                **(
+                    {
+                        "log_detail": {
+                            "component": item["component"],
+                            "message": item["message"],
+                        }
+                    }
+                    if kind == "logs" and result.get("source_type") == "observability"
+                    else {}
+                ),
             }
         )
     return evidence

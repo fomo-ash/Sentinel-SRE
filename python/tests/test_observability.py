@@ -1,18 +1,41 @@
 """Configured live reads feed validated graph evidence without writes."""
 
+import argparse
 from datetime import UTC, datetime
 
 import httpx
 import pytest
 
+from sentinel import app, cli
 from sentinel.graph import build_graph
 from sentinel.tools.diagnostics import DiagnosticReadError
-from sentinel.tools.observability import ObservabilityClient, ObservabilityConfig
+from sentinel.tools.observability import (
+    ObservabilityClient,
+    ObservabilityConfig,
+    load_observability_config,
+)
 
 NOW = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
 
 
-def _config():
+def _config(*, impact=False, diagnosis=False):
+    options = {}
+    if impact:
+        options["impact_policy"] = {
+            "scope": "service",
+            "window_minutes": 5,
+            "minimum_request_count": 30,
+            "sev2_error_ratio": 0.05,
+            "sev1_error_ratio": 0.2,
+            "sev2_p95_seconds": 0.5,
+            "sev1_p95_seconds": 2.0,
+        }
+    if diagnosis:
+        options["diagnosis_policy"] = {
+            "dependency_components": ["database"],
+            "cpu_saturation_ratio": 0.9,
+        }
+        options["cpu_utilization_query"] = "cpu_query"
     return ObservabilityConfig(
         service="my-api",
         prometheus_url="https://metrics.example.test",
@@ -23,11 +46,20 @@ def _config():
         latency_p95_query="latency_query",
         logs_query='{job="my-api"}',
         window_minutes=5,
+        **options,
     )
 
 
 def _transport(
-    *, stale=False, unauthorized=False, total=100, failed=12, latency_skew=0
+    *,
+    stale=False,
+    unauthorized=False,
+    total=100,
+    failed=12,
+    latency_skew=0,
+    log_component="api",
+    log_message="request timeout",
+    cpu=0.95,
 ):
     calls = []
 
@@ -41,6 +73,7 @@ def _transport(
                 "total_query": total,
                 "failed_query": failed,
                 "latency_query": 1.9,
+                "cpu_query": cpu,
             }
             query = request.url.params["query"]
             timestamp = NOW.timestamp() - (
@@ -67,11 +100,14 @@ def _transport(
                         "resultType": "streams",
                         "result": [
                             {
-                                "stream": {"component": "api", "level": "error"},
+                                "stream": {
+                                    "component": log_component,
+                                    "level": "error",
+                                },
                                 "values": [
                                     [
                                         str(int((NOW.timestamp() - 30) * 1e9)),
-                                        "request timeout",
+                                        log_message,
                                     ]
                                 ],
                             }
@@ -219,3 +255,163 @@ def test_configured_service_must_match_incident():
             client.read("health", "diag-other", "other-service")
     assert failure.value.category == "invalid_response"
     assert calls == []
+
+
+def test_opt_in_measured_severity_and_plausible_causes():
+    config = _config(impact=True, diagnosis=True)
+    transport, calls = _transport(
+        log_component="database", log_message="Connection timed out"
+    )
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "measured-and-diagnosed",
+                    "investigation_mode": "simulated",
+                }
+            },
+        )
+    assert result["final_severity"] == "sev2"
+    assert result["severity_assessment"]["reason"] == "measured_threshold"
+    assert len(result["severity_assessment"]["evidence_ids"]) == 2
+    assert result["diagnosis"]["status"] == "inconclusive"
+    assert {item["status"] for item in result["hypothesis_assessments"]} == {
+        "plausible"
+    }
+    assert {item["component"] for item in result["next_checks"]} == {
+        "database",
+        "my-api",
+    }
+    assert len(calls) == 6
+    assert all(method == "GET" for method, _ in calls)
+
+
+def test_measured_policy_abstains_on_low_volume_and_report_conflict():
+    config = _config(impact=True)
+    for total, summary, expected_reason in (
+        (5, "API requests are slow", "insufficient_measured_evidence"),
+        (100, "complete outage", "conflicting_reported_impact"),
+    ):
+        transport, _ = _transport(total=total, failed=1 if total == 5 else 12)
+        with ObservabilityClient(config, transport=transport, now=NOW) as client:
+            graph = build_graph(
+                diagnostic_client=client, impact_policy=config.impact_policy
+            )
+            result = graph.invoke(
+                {
+                    "incident": {
+                        "id": "diag-my-api",
+                        "service": "my-api",
+                        "summary": summary,
+                    }
+                },
+                {
+                    "configurable": {
+                        "thread_id": f"impact-{total}",
+                        "investigation_mode": "simulated",
+                    }
+                },
+            )
+        assert result["final_severity"] == "unknown"
+        assert result["severity_policy_reason"] == expected_reason
+
+
+def test_impact_policy_rejects_reversed_thresholds():
+    raw = _config(impact=True).model_dump()
+    raw["impact_policy"]["sev1_error_ratio"] = 0.01
+    with pytest.raises(ValueError):
+        ObservabilityConfig.model_validate(raw)
+
+
+def test_threshold_equality_sets_sev1():
+    raw = _config(impact=True).model_dump()
+    raw["impact_policy"]["sev1_error_ratio"] = 0.12
+    config = ObservabilityConfig.model_validate(raw)
+    transport, _ = _transport()
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        result = cli._read_only(
+            argparse.Namespace(
+                id="diag-my-api", service="my-api", summary="API requests are slow"
+            ),
+            client,
+            impact_policy=config.impact_policy,
+        )
+    assert result["final_severity"] == "sev1"
+    assert "error ratio 0.12 >= sev1 0.12" in result["severity_assessment"]["triggers"]
+
+
+def test_text_report_explains_measured_impact_and_next_check(capsys):
+    config = _config(impact=True, diagnosis=True)
+    transport, _ = _transport(
+        log_component="database", log_message="Connection timed out"
+    )
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        report = cli._read_only(
+            argparse.Namespace(
+                id="diag-my-api", service="my-api", summary="API requests are slow"
+            ),
+            client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
+    app._print_report(report, "text")
+    output = capsys.readouterr().out
+    assert "Severity sev2" in output
+    assert "Severity trigger error ratio 0.12 >= sev2 0.05" in output
+    assert "Possible cause (plausible)" in output
+    assert "Next read-only check: database" in output
+    assert "did not meet the supported database-login" not in output
+
+
+def test_policy_config_loads_from_file(tmp_path):
+    path = tmp_path / "observability.json"
+    path.write_text(
+        _config(impact=True, diagnosis=True).model_dump_json(), encoding="utf-8"
+    )
+    config = load_observability_config(path)
+    assert config.impact_policy.sev2_error_ratio == 0.05
+    assert config.diagnosis_policy.dependency_components == ["database"]
+
+
+def test_live_hypotheses_do_not_propose_action():
+    config = _config(impact=True, diagnosis=True)
+    transport, _ = _transport(
+        log_component="database", log_message="Connection timed out"
+    )
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "no-live-action",
+                    "investigation_mode": "simulated",
+                    "remediation_mode": "proposal",
+                }
+            },
+        )
+    assert result["diagnosis"]["status"] == "inconclusive"
+    assert result["action_proposal"] is None
+    assert result["remediation_report"]["outcome"] == "no_action"

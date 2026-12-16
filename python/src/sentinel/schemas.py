@@ -101,6 +101,8 @@ class Evidence(TypedDict):
     source_ref: str
     observed_at: str
     observation: str
+    measurement: NotRequired[dict]
+    log_detail: NotRequired[dict]
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -252,6 +254,9 @@ class InvestigationState(TypedDict):
     # A model recommendation cannot become the policy decision by assignment.
     final_severity: NotRequired[Severity]
     severity_policy_reason: NotRequired[str]
+    severity_assessment: NotRequired[dict | None]
+    hypothesis_assessments: NotRequired[list[dict]]
+    next_checks: NotRequired[list[dict]]
     symptoms: NotRequired[list[str]]
     model_interpretation: NotRequired[classifySchema | None]
     classification_source: NotRequired[ClassificationSource]

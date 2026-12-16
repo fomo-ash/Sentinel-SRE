@@ -14,6 +14,8 @@ from sentinel.audit import record_event
 from sentinel.config import checkpoint_database
 from sentinel.graph import build_graph
 from sentinel.local_auth import operator_identity, workflow_token
+from sentinel.nodes.impact_policy import ImpactPolicy
+from sentinel.nodes.live_diagnosis import LiveDiagnosisPolicy
 from sentinel.state_ops import checkpoint_lock
 from sentinel.tools.diagnostic_mcp import MCPDiagnosticClient
 from sentinel.tools.diagnostics import (
@@ -36,8 +38,18 @@ def _incident(args: argparse.Namespace) -> dict:
     }
 
 
-def _read_only(args: argparse.Namespace, client: DiagnosticClient) -> dict:
-    graph = build_graph(diagnostic_client=client)
+def _read_only(
+    args: argparse.Namespace,
+    client: DiagnosticClient,
+    *,
+    impact_policy: ImpactPolicy | None = None,
+    live_diagnosis_policy: LiveDiagnosisPolicy | None = None,
+) -> dict:
+    graph = build_graph(
+        diagnostic_client=client,
+        impact_policy=impact_policy,
+        live_diagnosis_policy=live_diagnosis_policy,
+    )
     result = graph.invoke(
         _incident(args),
         {
@@ -50,6 +62,9 @@ def _read_only(args: argparse.Namespace, client: DiagnosticClient) -> dict:
     return {
         "incident": result["incident"],
         "final_severity": result["final_severity"],
+        "severity_assessment": result.get("severity_assessment"),
+        "hypothesis_assessments": result.get("hypothesis_assessments", []),
+        "next_checks": result.get("next_checks", []),
         "investigation_stop_reason": result["investigation_stop_reason"],
         "investigation_round": result["investigation_round"],
         "tool_call_count": result["tool_call_count"],
