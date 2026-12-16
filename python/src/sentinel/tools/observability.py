@@ -17,6 +17,7 @@ from sentinel.tools.diagnostics import (
     DiagnosticReadError,
     validate_diagnostic_response,
 )
+from sentinel.tools.route_analysis import RouteAnalysisConfig, analyze_routes
 
 
 def _origin(value: str) -> str:
@@ -60,6 +61,7 @@ class ObservabilityConfig(BaseModel):
     minimum_request_count: int = Field(default=30, ge=1, le=1_000_000)
     impact_policy: ImpactPolicy | None = None
     diagnosis_policy: LiveDiagnosisPolicy | None = None
+    route_analysis: RouteAnalysisConfig | None = None
 
     @field_validator("prometheus_url", "loki_url")
     @classmethod
@@ -359,6 +361,33 @@ class ObservabilityClient:
                     }
                 )
             data = {**base, "metrics": metrics, "quality_notes": quality_notes}
+            if self.config.route_analysis is not None:
+                try:
+                    findings = analyze_routes(
+                        self.config.route_analysis,
+                        now=self.now,
+                        window_minutes=self.config.window_minutes,
+                        minimum_request_count=self.config.minimum_request_count,
+                        max_sample_age_seconds=self.config.max_sample_age_seconds,
+                        max_metric_skew_seconds=self.config.max_metric_skew_seconds,
+                        impact_policy=self.config.impact_policy,
+                        fetch=lambda path, params: self._get(self.prom, path, params),
+                    )
+                except DiagnosticReadError as exc:
+                    findings = []
+                    data["quality_notes"].append(
+                        f"Route analysis unavailable ({exc.category}); "
+                        "service metrics remain available."
+                    )
+                data["route_findings"] = findings
+                if not findings and not any(
+                    note.startswith("Route analysis unavailable")
+                    for note in data["quality_notes"]
+                ):
+                    data["quality_notes"].append(
+                        "No allowlisted route met the request-volume and "
+                        "freshness requirements."
+                    )
         elif kind == "logs":
             limit = 20 if limit is None else limit
             if not 1 <= limit <= 50:

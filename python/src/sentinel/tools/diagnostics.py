@@ -83,6 +83,70 @@ class _LogEntry(_StrictModel):
         return value
 
 
+class _RouteTrendSample(_StrictModel):
+    at: str
+    total_requests: float = Field(gt=0, allow_inf_nan=False)
+    failed_requests: float = Field(ge=0, allow_inf_nan=False)
+    error_ratio: float = Field(ge=0, le=1, allow_inf_nan=False)
+    p95_seconds: float = Field(ge=0, allow_inf_nan=False)
+    breached_sev2: bool
+
+    @field_validator("at")
+    @classmethod
+    def valid_time(cls, value: str) -> str:
+        _parse_time(value)
+        return value
+
+    @model_validator(mode="after")
+    def valid_ratio(self) -> "_RouteTrendSample":
+        if self.failed_requests > self.total_requests or not math.isclose(
+            self.error_ratio,
+            self.failed_requests / self.total_requests,
+            rel_tol=1e-9,
+            abs_tol=1e-12,
+        ):
+            raise ValueError("route error ratio does not match counts")
+        return self
+
+
+class _RouteFinding(_StrictModel):
+    route: str = Field(min_length=1, max_length=128)
+    source_ref: str = Field(min_length=1, max_length=128)
+    total_requests: float = Field(gt=0, allow_inf_nan=False)
+    failed_requests: float = Field(ge=0, allow_inf_nan=False)
+    error_ratio: float = Field(ge=0, le=1, allow_inf_nan=False)
+    p95_seconds: float = Field(ge=0, allow_inf_nan=False)
+    sampled_at: str
+    trend_samples: list[_RouteTrendSample] = Field(max_length=8)
+    trend_status: Literal[
+        "not_configured",
+        "insufficient_data",
+        "breached_all_sampled_points",
+        "breached_some_sampled_points",
+        "no_sampled_breach",
+    ]
+
+    @field_validator("sampled_at")
+    @classmethod
+    def valid_time(cls, value: str) -> str:
+        _parse_time(value)
+        return value
+
+    @model_validator(mode="after")
+    def valid_ratio(self) -> "_RouteFinding":
+        if self.failed_requests > self.total_requests or not math.isclose(
+            self.error_ratio,
+            self.failed_requests / self.total_requests,
+            rel_tol=1e-9,
+            abs_tol=1e-12,
+        ):
+            raise ValueError("route error ratio does not match counts")
+        stamps = [_parse_time(sample.at) for sample in self.trend_samples]
+        if stamps != sorted(set(stamps)):
+            raise ValueError("route trend timestamps must be ordered and unique")
+        return self
+
+
 class _Snapshot(_StrictModel):
     incident_id: str = Field(pattern=_INCIDENT_ID.pattern)
     service: str = Field(min_length=1, max_length=64)
@@ -106,6 +170,7 @@ class _HealthSnapshot(_Snapshot):
 
 class _MetricsSnapshot(_Snapshot):
     metrics: list[_Metric] = Field(max_length=50)
+    route_findings: list[_RouteFinding] = Field(default_factory=list, max_length=20)
 
 
 class _LogsSnapshot(_Snapshot):

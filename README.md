@@ -91,7 +91,7 @@ The text report shows each current observation with its evidence ID, source, and
 | Classify an alert from your own project | Pass the incident summary into the Python graph | The baseline has fixed phrase coverage and can return `unknown`. |
 | Analyze exported observations from your project | Export three local JSON snapshots and run `sentinel analyze` | Uses current narrow severity and diagnosis policies. |
 | Check one live API response | Run `sentinel probe --url https://your-service.example.com/health` | Reports status and elapsed time; one response does not establish a cause or severity. |
-| Read your Prometheus metrics and Loki logs | Configure fixed queries and run `sentinel observe` | Optional service thresholds and plausible-cause checks; causal diagnosis remains conservative. |
+| Read your Prometheus metrics and Loki logs | Configure fixed queries and run `sentinel observe` | Optional service and route analysis, service thresholds, and plausible-cause checks. |
 | Diagnose an incident in your running application | Connect Prometheus and Loki through `sentinel observe`, or provide another diagnostic adapter | The current cause policy only recognizes a narrow simulated database-login mechanism. |
 | Rehearse human approval and recovery | Run the database-login demo and approve or reject | The single permitted action changes the simulated health overlay. |
 | Recover a saved exercise after a crash | Use the durable SQLite workflow and original Go ledger | Preserve both stores and the same account and credential. |
@@ -322,6 +322,8 @@ The shipped snapshot adapter uses the same graph and validates the exported obse
 For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
 
 For live observability data, configure your service's PromQL and LogQL expressions in a local file, then run `sentinel observe --config C:\path\to\observability.json --id diag-my-api --service my-api --summary "API requests are slow"`. The [observability setup guide](docs/OBSERVABILITY_ADAPTER.md) lists the exact fields, calculation, freshness and request-volume checks, optional severity and plausible-cause policies, authentication support, and limits. The report shows source sample times, configured metric windows, quality notes, threshold triggers, and read-only next checks. Sentinel needs your service to already publish metrics and logs.
+
+If your metrics include stable route templates, add [route analysis](docs/ROUTE_ANALYSIS.md) to the configuration. Sentinel ranks affected routes and shows bounded, sampled trend points. Those route findings do not establish a cause or trigger an action.
 
 A live diagnostic adapter implements this existing interface.
 

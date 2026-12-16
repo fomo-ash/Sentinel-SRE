@@ -166,6 +166,24 @@ def _print_report(report: dict, output_format: str) -> None:
             print(f"Diagnostic read failure {failure['category']}")
         for note in report.get("quality_notes", []):
             print(f"Evidence quality: {note}")
+        for route in report.get("route_findings", []):
+            print(
+                f"Route {route['route']}: {route['failed_requests']:g}/"
+                f"{route['total_requests']:g} errors "
+                f"({route['error_ratio']:.1%}), p95 {route['p95_seconds']:g}s"
+            )
+            print(f"  Source {route['source_ref']} at {route['sampled_at']}")
+            trend_labels = {
+                "breached_all_sampled_points": "above Sev2 at every sampled point",
+                "breached_some_sampled_points": "above Sev2 at some sampled points",
+                "no_sampled_breach": "below Sev2 at sampled points",
+                "insufficient_data": "insufficient comparable samples",
+                "not_configured": "no threshold policy configured",
+            }
+            print(
+                f"  Trend {trend_labels[route['trend_status']]} across "
+                f"{len(route['trend_samples'])} usable points"
+            )
         print(f"Diagnosis method {diagnosis.get('source', 'unavailable')}")
         if diagnosis.get("status") == "supported":
             for hypothesis in diagnosis["hypotheses"]:
