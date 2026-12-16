@@ -4,11 +4,18 @@ import ipaddress
 import math
 import re
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from sentinel.config import MOCK_LEDGER_HEADER, load_settings
 from sentinel.schemas import DiagnosticFailureCategory, DiagnosticKind
@@ -43,6 +50,23 @@ class _Metric(_StrictModel):
     unit: str = Field(min_length=1, max_length=32)
     window: str = Field(min_length=1, max_length=32)
     calculation: str | None = Field(default=None, max_length=128)
+    sampled_at: str | None = None
+    window_start: str | None = None
+    window_end: str | None = None
+    request_count: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def valid_window(self) -> "_Metric":
+        fields = (self.sampled_at, self.window_start, self.window_end)
+        if any(value is not None for value in fields):
+            if not all(value is not None for value in fields):
+                raise ValueError("metric time fields must appear together")
+            start, sample, end = map(
+                _parse_time, (self.window_start, self.sampled_at, self.window_end)
+            )
+            if not start < end or not start <= sample <= end:
+                raise ValueError("metric sample lies outside its window")
+        return self
 
 
 class _LogEntry(_StrictModel):
@@ -64,6 +88,9 @@ class _Snapshot(_StrictModel):
     service: str = Field(min_length=1, max_length=64)
     observed_at: str
     source_type: Literal["snapshot", "observability"] | None = None
+    quality_notes: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list, max_length=10
+    )
 
     @field_validator("observed_at")
     @classmethod

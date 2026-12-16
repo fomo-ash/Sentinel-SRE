@@ -14,11 +14,18 @@ Create `observability.json` outside the repository with queries adapted to your 
   "failed_requests_query": "sum(increase(http_requests_total{job=\"my-api\",status=~\"5..\"}[5m]))",
   "latency_p95_query": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"my-api\"}[5m])))",
   "logs_query": "{job=\"my-api\"}",
-  "window_minutes": 5
+  "window_minutes": 5,
+  "max_sample_age_seconds": 60,
+  "max_metric_skew_seconds": 30,
+  "minimum_request_count": 30
 }
 ```
 
 The query names are examples, not universal defaults. The configured service must match `--service`. `health_query` must produce one scalar vector result with `1` for healthy or `0` for unhealthy. Each metric query must produce one vector result. A missing vector produces no evidence. The error ratio is `failed_requests / total_requests` only when both counts are present and `total_requests > 0`; invalid or negative counts fail the read. The p95 value is calculated by the configured PromQL expression and labeled `source-calculated p95`. Sentinel displays `calculated: failed / total` for the ratio. Queries and the window are chosen by the operator, never taken from incident text.
+
+Each Prometheus sample must be no older than `max_sample_age_seconds`. The health evidence uses its actual sample timestamp. Metric evidence includes the query window start and end, source sample time, and total request count. Metric samples more than `max_metric_skew_seconds` apart fail the metrics read as `incompatible_window`. Sentinel withholds the error ratio and p95 when the total request count is missing or below `minimum_request_count`, and adds a quality note to the report. Missing failed counts withhold the ratio; p95 can still appear when request volume is sufficient. A configured query returning no sample is different from a measured zero. Loki entries outside the selected window fail as `stale`; a window with no matching logs produces a quality note.
+
+These checks validate query results and the declared window. Sentinel cannot inspect the PromQL itself to prove that each configured expression actually uses the same range or the same route labels. Configure matching selectors and ranges for your service before relying on comparisons.
 
 From the `python` directory, run:
 

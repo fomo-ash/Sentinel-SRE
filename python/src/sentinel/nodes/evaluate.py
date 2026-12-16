@@ -24,6 +24,13 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
             )
             if item.get("calculation"):
                 observation += f" ({item['calculation']})"
+            if item.get("sampled_at"):
+                observation += (
+                    f"; sample {item['sampled_at']}"
+                    f" in [{item['window_start']}, {item['window_end']}]"
+                )
+            if item.get("request_count") is not None:
+                observation += f"; total_requests={item['request_count']:g}"
         else:
             observation = (
                 f"{item['timestamp']} [{item['level']}] "
@@ -48,7 +55,13 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                         )
                     )
                 ),
-                "observed_at": observed_at,
+                "observed_at": (
+                    item.get("sampled_at", observed_at)
+                    if kind == "metrics"
+                    else item["timestamp"]
+                    if kind == "logs" and result.get("source_type") == "observability"
+                    else observed_at
+                ),
                 "observation": observation[:320],
             }
         )
@@ -68,6 +81,10 @@ def evaluate_evidence(state: InvestigationState) -> dict:
             seen.add(item["id"])
     return {
         "evidence": current,
+        "quality_notes": [
+            *state.get("quality_notes", []),
+            *(state.get("diagnostic_result") or {}).get("quality_notes", []),
+        ],
         "completed_checks": [*state.get("completed_checks", []), check["kind"]],
         "diagnostic_result": None,
         "investigation_stop_reason": (

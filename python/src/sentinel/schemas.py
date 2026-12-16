@@ -25,7 +25,12 @@ ClassificationFailure = Literal[
 RetrievalFailure = Literal["retriever_error"]
 DiagnosticKind = Literal["health", "metrics", "logs"]
 DiagnosticFailureCategory = Literal[
-    "timeout", "unavailable", "not_found", "invalid_response"
+    "timeout",
+    "unavailable",
+    "not_found",
+    "invalid_response",
+    "stale",
+    "incompatible_window",
 ]
 DiagnosisStatus = Literal["supported", "inconclusive"]
 DiagnosisSource = Literal["deterministic", "llm", "fallback"]
@@ -259,6 +264,7 @@ class InvestigationState(TypedDict):
     diagnostic_result: NotRequired[dict | None]
     diagnostic_error: NotRequired[DiagnosticFailureCategory | None]
     diagnostic_failures: NotRequired[list[DiagnosticFailure]]
+    quality_notes: NotRequired[list[str]]
     investigation_round: NotRequired[int]
     tool_call_count: NotRequired[int]
     diagnostic_latency_ms: NotRequired[float]

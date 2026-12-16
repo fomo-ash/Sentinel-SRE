@@ -140,6 +140,8 @@ def _print_report(report: dict, output_format: str) -> None:
             print("No current observations were available for diagnosis.")
         for failure in report["diagnostic_failures"]:
             print(f"Diagnostic read failure {failure['category']}")
+        for note in report.get("quality_notes", []):
+            print(f"Evidence quality: {note}")
         print(f"Diagnosis method {diagnosis.get('source', 'unavailable')}")
         if diagnosis.get("status") == "supported":
             for hypothesis in diagnosis["hypotheses"]:
