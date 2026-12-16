@@ -77,6 +77,8 @@ Review the proposal in an interactive terminal, then type `approve` or `reject`.
 
 Each demo owns a temporary mock process, state directory, credential, and allocated loopback port. Its state is cleaned up when the demo exits. Use the persistent workflow below when a run must survive process restart.
 
+The text report shows each current observation with its evidence ID, source, and timestamp, followed by the diagnosis method, supporting citations or policy limitation, and unresolved questions. `--format json` exports the structured report. An inconclusive result can reflect missing observations or evidence outside the alpha's supported diagnosis rule.
+
 [Alpha release guide](docs/ALPHA_RELEASE.md)
 
 ## Features and scenarios

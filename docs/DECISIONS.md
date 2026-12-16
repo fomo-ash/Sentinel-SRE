@@ -48,6 +48,8 @@
 
 ## Phase 7 decisions and proposals
 
+- Show observed evidence and the diagnosis-policy boundary in the installed demo's text output. Explanations use validated observations, cited hypotheses, and recorded diagnosis source. Inconclusive results expose the alpha's narrow rule coverage. [Demo output](../README.md#install-and-run)
+
 - Package the alpha as native Python wheels with a compiled Go mock service. Users installing a wheel can run local exercises without a Go toolchain. Include the historical corpus as package data and exercise the installed distribution outside the repository. Use the MIT license selected by the project owner. [Alpha release](ALPHA_RELEASE.md)
 
 - The graph accepts an injected checkpointer. Callers that omit it receive a fresh in-memory saver, and the caller that supplies a saver owns its lifetime.

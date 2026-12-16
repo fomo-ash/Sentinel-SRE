@@ -149,6 +149,34 @@ def _demo(args) -> int:
         )
         print(f"Diagnosis {diagnosis.get('status', 'unavailable')}")
         print(diagnosis.get("summary", ""))
+        print(f"Report {report['incident']['summary']}")
+        if report["final_severity"] == "unknown":
+            print(
+                "Severity explanation: the report did not match supported impact "
+                "criteria in the severity policy."
+            )
+        print("Observed evidence")
+        for item in report["evidence"]:
+            print(f"- [{item['id']}] {item['observation']}")
+            print(f"  Source {item['source_ref']} at {item['observed_at']}")
+        if not report["evidence"]:
+            print("No current observations were available for diagnosis.")
+        for failure in report["diagnostic_failures"]:
+            print(f"Diagnostic read failure {failure['category']}")
+        print(f"Diagnosis method {diagnosis.get('source', 'unavailable')}")
+        if diagnosis.get("status") == "supported":
+            for hypothesis in diagnosis["hypotheses"]:
+                print(f"Finding {hypothesis['cause']}")
+                print(
+                    "Supporting evidence "
+                    + ", ".join(hypothesis["supporting_evidence_ids"])
+                )
+        elif diagnosis.get("source") == "deterministic":
+            print(
+                "Diagnosis explanation: the current observations did not meet "
+                "the supported database-login rejection rule. "
+                "This alpha's deterministic diagnosis covers that narrow mechanism."
+            )
         for question in diagnosis.get("unresolved_questions", []):
             print(f"Follow-up: {question}")
     return 0
