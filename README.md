@@ -5,7 +5,7 @@ Sentinel is an AI SRE agent for **simulated** incidents, designed with productio
 ## Prerequisites
 
 - Python 3.11+
-- Go 1.22+
+- Go 1.23+
 
 ## Python setup
 
@@ -115,16 +115,76 @@ python -m sentinel.cli --id diag-degraded --service api --summary "API requests 
 
 The default CLI prints final policy severity, current-incident evidence with stable source references, diagnostic failures, the number of actual HTTP attempts, total diagnostic latency, a stop reason, and a structured diagnosis. `diag-db-auth` for `api` demonstrates a `supported` database login rejection with health and log citations; the other original fixtures remain `inconclusive`. The rule identifies the observed failure mechanism, while why the login was rejected remains unresolved. `unknown` severity is possible even when diagnostics show degradation because severity policy uses the reported incident facts, not the diagnostic fixture. The available fixture IDs are `diag-healthy`, `diag-degraded`, `diag-db-auth`, and the separate Phase 5 challenge `diag-db-auth-alt` for `api`, and `diag-missing` and `diag-unhealthy` for `worker`. Each CLI run uses a fresh in-memory checkpoint thread. This default command changes no service state.
 
+### Use read-only MCP diagnostics
+
+With the mock service running, install the MCP extra and opt in to the local stdio adapter. It supports the same health, metrics, and logs reads and uses the same investigation limits as the HTTP adapter.
+
+```powershell
+python -m pip install -e '.[mcp]'
+python -m sentinel.cli --diagnostics-mcp --id diag-db-auth --service api --summary 'Investigate synthetic login rejection'
+```
+
+An MCP host can start `python -m sentinel.tools.diagnostic_mcp --origin http://127.0.0.1:8080` over stdio. The server exposes `incident_health`, `incident_metrics`, and `incident_logs`. [MCP Python SDK](https://py.sdk.modelcontextprotocol.io/v2/)
+
 ### Review a local synthetic action
 
-With the Go service running, start the operator flow in an **interactive terminal**:
+Configure a local workflow credential before running an action review. With the Go service running, start the operator flow in an **interactive terminal**:
 
 ```powershell
 cd python
 python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate synthetic API database login rejection" --simulated-remediation
 ```
 
-The CLI shows the complete proposal and a pending checkpoint with no approval or action receipt. It waits for a typed `approve` or `reject` decision and a nonblank operator ID. A rejection ends without an action. Approval can apply only the local synthetic database-login restoration, then a fresh incident health read determines whether recovery was verified. The command refuses redirected input and has no auto-approval option. Keep the process open through the decision because checkpoints are in memory. See the [Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) and [acceptance review](python/evaluation/PHASE6_REVIEW.md); a human-operated approval trace is still pending.
+The CLI shows the complete proposal, then collects a typed `approve` or `reject` from the current OS account. Only an approved local synthetic database-login restoration can change the mock service. Keep the process open through the decision for this in-memory mode. [Acceptance review](python/evaluation/PHASE6_REVIEW.md)
+
+### Configure local workflow authorization
+
+From an environment with Sentinel installed, provision an account-private directory. The command prints the credential file path. Use that path for `SENTINEL_WORKFLOW_TOKEN_FILE` in both the Go service and Python terminals. The service keeps diagnostics available on loopback when started without a credential.
+
+```powershell
+$sentinelState = Join-Path $env:LOCALAPPDATA 'Sentinel'
+python -m sentinel.local_auth $sentinelState
+$env:SENTINEL_WORKFLOW_TOKEN_FILE = Join-Path $sentinelState 'workflow.token'
+```
+
+For durable execution, set `SENTINEL_MOCK_LEDGER_PATH` in the Go terminal to a `.bolt` file in that directory before starting the service. In Python, combine `--checkpoint-db` with `--simulated-remediation` when **starting** the run. Use `--inspect-thread` or the interactive `--resume-thread` with the same database and thread ID. The saved mode determines whether approval can execute. After interruption of an approved action, resume against the original ledger to reconcile the same action ID.
+
+### Resume an approval-only review with SQLite
+
+Start the local mock service as above. From `python/`, install the `sqlite` extra and start a review in the account-private directory. The first command exits after printing the proposal and `thread_id`.
+
+```powershell
+python -m pip install -e '.[sqlite]'
+$sentinelDb = Join-Path $sentinelState 'sentinel.sqlite3'
+python -m sentinel.cli --checkpoint-db $sentinelDb --id diag-db-auth --service api --summary 'Investigate synthetic API database login rejection'
+```
+
+In a new terminal, use the same database path and the printed thread ID. The resume command displays the saved proposal and prompts the owning OS account for its decision. Both decisions are recorded in approval-only mode with zero mock actions.
+
+```powershell
+python -m sentinel.cli --checkpoint-db $sentinelDb --inspect-thread '<thread-id>'
+python -m sentinel.cli --checkpoint-db $sentinelDb --resume-thread '<thread-id>'
+```
+
+Inspect the thread again to read the final report. Keep the checkpoint database and its SQLite sidecar files together in the private directory.
+
+### Audit and retain local reviews
+
+Set `SENTINEL_AUDIT_LOG` to a `.jsonl` file in the private state directory to collect workflow events. The Go service writes structured action and receipt events to stderr. Use the thread ID to follow a workflow and the action ID to match its Go events. The audit fields contain identifiers, outcomes, failure categories, elapsed times, and diagnostic call counts.
+
+```powershell
+$env:SENTINEL_AUDIT_LOG = Join-Path $sentinelState 'workflow.jsonl'
+python -m sentinel.retention $sentinelDb
+python -m sentinel.retention $sentinelDb --apply
+```
+
+The first retention command previews completed checkpoints older than 30 days. `--apply` deletes those checkpoints. Retire a pending proposal by opening the same thread and choosing `reject`. Leave unresolved executions and verification results available for review. Keep the active mock ledger and its deduplication records for the lifetime of the installation and any restorable checkpoint backups. Rotate audit files after their writers stop and remove inactive files after 30 days. Apply the same access protections and retention window to checkpoint and audit backups.
+
+### Recover or roll back a local workflow
+
+Use `--inspect-thread` first to see the pending proposal, saved decision or receipt, or terminal report. Reopen the original Go ledger and use the same account, credential, checkpoint database, and thread ID with `--resume-thread`. A pending proposal requires an interactive decision. An interrupted approved action reconciles its original action ID before dispatch or verification. A terminal `execution_unknown` or `verification_unknown` report needs review of the preserved receipt and health evidence before any new remediation is considered.
+
+Preserve the SQLite database, its sidecars, and the current Go ledger when stopping a run or rolling back. Restart the mock service without `SENTINEL_WORKFLOW_TOKEN_FILE` to disable receipt and mutation routes and use the default CLI for read-only investigations. Keep backup files account-private. Restore mutation capability only with the current ledger and matching credential. An older ledger copy may be inspected offline alongside its checkpoint backup.
 
 Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
 

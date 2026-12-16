@@ -1,6 +1,6 @@
 # Sentinel implementation roadmap
 
-Each phase is a separate reviewable change. Phases 0–5 are implemented; Phases 2, 3, and 5 are evaluated on small synthetic sets, and their model and retrieval routes remain opt-in. The Phase 4 diagnostic loop passed its local fixture review. The Phase 5 held-out comparison exposed a supported-cause miss, so it makes no quality or production-readiness claim. Phases 6–7 remain plans. See [STATUS.md](STATUS.md) for the current checklist, [PHASE4_5_PLAN.md](PHASE4_5_PLAN.md) for detailed Phase 4–5 work and acceptance gates, [PHASE2_IMPLEMENTATION.md](PHASE2_IMPLEMENTATION.md) for function details, and the [Phase 2](../python/evaluation/PHASE2_REVIEW.md), [Phase 3](../python/evaluation/PHASE3_REVIEW.md), [Phase 4](../python/evaluation/PHASE4_REVIEW.md), and [Phase 5](../python/evaluation/PHASE5_REVIEW.md) reviews for measured results and limits. Use fixed synthetic fixtures and record measured results before claiming improvements.
+Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases 2, 3, and 5 were evaluated on small synthetic sets, and their model and retrieval routes remain opt-in. The Phase 4 diagnostic loop passed its local fixture review. The Phase 5 held-out comparison exposed a supported-cause miss. Phase 6 passed acceptance for the local synthetic workflow. Phase 7 is in progress. See [STATUS.md](STATUS.md) for the current checklist, [PHASE4_5_PLAN.md](PHASE4_5_PLAN.md) for detailed Phase 4–5 work and acceptance gates, [PHASE2_IMPLEMENTATION.md](PHASE2_IMPLEMENTATION.md) for function details, and the [Phase 2](../python/evaluation/PHASE2_REVIEW.md), [Phase 3](../python/evaluation/PHASE3_REVIEW.md), [Phase 4](../python/evaluation/PHASE4_REVIEW.md), and [Phase 5](../python/evaluation/PHASE5_REVIEW.md) reviews for measured results and limits. Use fixed synthetic fixtures and record measured results before claiming improvements.
 
 ## Phase 0 — Foundation (complete)
 
@@ -58,7 +58,7 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented; Phases
 
 ## Phase 6 — Human approval and simulated remediation
 
-- **Detailed eight-task plan:** [PHASE6_PLAN.md](PHASE6_PLAN.md) specifies the state contract, deterministic proposal, checkpointed approval, local mock effect, idempotent client and execution, verification, operator flow, acceptance gate, and a separate test-files section. Tasks 1–7 are complete. The Task 8 interactive CLI and operator guide are implemented; [the acceptance review](../python/evaluation/PHASE6_REVIEW.md) has automated and loopback rejection evidence, with the human-operated eligible approval trace still pending.
+- **Local synthetic acceptance complete.** All eight tasks are complete. The acceptance review records scripted loopback rejection, automated failure checks, and an interactive `diag-db-auth` approval with a matching receipt and fresh verification. [Phase 6 plan](PHASE6_PLAN.md) [Acceptance review](../python/evaluation/PHASE6_REVIEW.md)
 - **Learn:** checkpoint-backed interrupts, `Command(resume=...)`, and idempotent effects. [LangGraph interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts).
 - **Tasks:** complete the eight tasks in the detailed plan. Start with one evidence-bound synthetic action, interrupt before execution, validate an explicit decision tied to the exact proposal, record approval in the graph checkpoint, apply at most one local effect, read incident health again, and produce a truthful report for every terminal route.
 - **Tests / done:** no action before approval or after rejection; resume uses the same thread; retries cannot duplicate an action; failed verification is reported.
@@ -66,6 +66,12 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented; Phases
 
 ## Phase 7 — Durability, MCP, and release controls
 
+- **Implementation plan** [PHASE7_PLAN.md](PHASE7_PLAN.md) covers Phase 6 closeout, checkpoints, mock action recovery, access control, telemetry and retention, read-only MCP, and release verification.
+- **Local SQLite checkpoint review** The opt-in CLI can start an approval-only investigation, inspect its checkpoint, and resume the same proposal after restart. Tests cover competing decisions and invalid storage or workflow versions.
+- **Mock action restart recovery** The opt-in Go ledger and Python workflow recover the original receipt and confirm fresh health across independent and combined process restarts.
+- **Local authorization** The durable CLI scopes state and decisions to the current OS account. The mock service requires a workflow credential for receipt and mutation routes. Start a durable execution review explicitly against a durable mock ledger. [Local setup](../README.md#configure-local-workflow-authorization)
+- **Telemetry and retention** Local JSONL audit and Go events correlate the workflow with ledger results. Account-owned checkpoint cleanup previews eligible completed threads and preserves pending or unresolved work. [Operator guide](../README.md#audit-and-retain-local-reviews)
+- **Read-only MCP** Local stdio exposes health, metrics, and logs. The opt-in adapter runs the same bounded investigation as direct HTTP. [MCP setup](../README.md#use-read-only-mcp-diagnostics)
 - **Learn:** persistent checkpoints, recovery, and MCP tool boundaries. [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence), [MCP architecture](https://modelcontextprotocol.io/docs/learn/architecture).
 - **Tasks:** replace process-local checkpoints after workflow behavior is stable; add correlation IDs, telemetry, access control, retention rules, and restart/resume tests. Expose diagnostics through an MCP server/client after direct tool contracts work.
 - **Tests / done:** interrupted runs survive restart; authorization and recovery tests pass; MCP contract and end-to-end simulated incident tests pass.

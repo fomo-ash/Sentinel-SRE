@@ -19,6 +19,9 @@ func incidentHealthHandler(store *incidents.Store) http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_incident_id"})
 			return
 		}
+		if !checkLedger(w, r, store, false) {
+			return
+		}
 		snapshot, ok := store.Health(id)
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)

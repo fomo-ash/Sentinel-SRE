@@ -29,6 +29,7 @@ const (
 	ActionNotAllowed          RemediationFailure = "action_not_allowed"
 	ActionIDConflict          RemediationFailure = "action_id_conflict"
 	ApprovalAlreadyUsed       RemediationFailure = "approval_already_used"
+	LedgerUnavailable         RemediationFailure = "ledger_unavailable"
 )
 
 // ApprovalRecord carries the decision fields checkpointed by the Python
@@ -57,7 +58,7 @@ type RemediationRequest struct {
 	Approval            ApprovalRecord `json:"approval"`
 }
 
-// RemediationReceipt records the single in-memory effect associated with an ID.
+// RemediationReceipt records the single synthetic effect associated with an ID.
 // Replayed requests return this exact value, including its original timestamp.
 type RemediationReceipt struct {
 	ActionID            string `json:"action_id"`
@@ -80,7 +81,7 @@ func ValidActionID(id string) bool {
 	return len(id) <= 128 && actionIDPattern.MatchString(id)
 }
 
-func validApproval(request RemediationRequest) RemediationFailure {
+func validApproval(request RemediationRequest, latest time.Time) RemediationFailure {
 	a := request.Approval
 	if a.DecisionID == "" || a.Decision == "" || a.OperatorID == "" || a.DecidedAt == "" {
 		return ApprovalRequired
@@ -94,7 +95,7 @@ func validApproval(request RemediationRequest) RemediationFailure {
 		return ApprovalMismatch
 	}
 	decidedAt, err := time.Parse(time.RFC3339Nano, a.DecidedAt)
-	if err != nil || decidedAt.After(time.Now().UTC()) {
+	if err != nil || decidedAt.After(latest) {
 		return ApprovalMismatch
 	}
 	return ""
@@ -109,6 +110,9 @@ func (s *Store) ApplyRemediation(request RemediationRequest) (RemediationReceipt
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ledgerFailed {
+		return RemediationReceipt{}, false, LedgerUnavailable
+	}
 
 	if prior, exists := s.actions[request.ActionID]; exists {
 		if prior.request == request {
@@ -131,7 +135,8 @@ func (s *Store) ApplyRemediation(request RemediationRequest) (RemediationReceipt
 		!fingerprintPattern.MatchString(request.ProposalFingerprint) {
 		return RemediationReceipt{}, false, InvalidRemediationRequest
 	}
-	if reason := validApproval(request); reason != "" {
+	applied := time.Now().UTC()
+	if reason := validApproval(request, applied); reason != "" {
 		return RemediationReceipt{}, false, reason
 	}
 	if _, used := s.approvalUses[request.Approval.DecisionID]; used {
@@ -140,7 +145,6 @@ func (s *Store) ApplyRemediation(request RemediationRequest) (RemediationReceipt
 
 	// Keep the synthetic post-action observation later than the frozen fixture,
 	// even when a test host's clock is set earlier than the fixture timestamp.
-	applied := time.Now().UTC()
 	fixtureTime, _ := time.Parse(time.RFC3339, base.ObservedAt)
 	if !applied.After(fixtureTime) {
 		applied = fixtureTime.Add(time.Nanosecond)
@@ -156,10 +160,23 @@ func (s *Store) ApplyRemediation(request RemediationRequest) (RemediationReceipt
 		Status:              "applied",
 		AppliedAt:           appliedAt,
 	}
+	if s.ledger != nil {
+		if err := s.ledger.commit(request, receipt); err != nil {
+			s.ledgerFailed = true
+			return RemediationReceipt{}, false, LedgerUnavailable
+		}
+	}
+	s.rememberAction(request, receipt)
+	return receipt, false, nil
+}
+
+// rememberAction reconstructs the consumed approval and health change from
+// the committed record. Call it under the store lock or before serving reads.
+func (s *Store) rememberAction(request RemediationRequest, receipt RemediationReceipt) {
 	overlay := HealthSnapshot{
-		IncidentID: request.IncidentID,
-		Service:    request.Service,
-		ObservedAt: appliedAt,
+		IncidentID: receipt.IncidentID,
+		Service:    receipt.Service,
+		ObservedAt: receipt.AppliedAt,
 		Status:     "healthy",
 		Checks: []HealthCheck{{
 			ID:     restoredDBLoginCheckID,
@@ -181,7 +198,6 @@ func (s *Store) ApplyRemediation(request RemediationRequest) (RemediationReceipt
 	s.actions[request.ActionID] = appliedAction{request: request, receipt: receipt}
 	s.approvalUses[request.Approval.DecisionID] = request.ActionID
 	s.healthOverlay[request.IncidentID] = overlay
-	return receipt, false, nil
 }
 
 // RemediationReceiptFor returns only a receipt belonging to the requested

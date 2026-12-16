@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import subprocess
+import sys
+import textwrap
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,12 +13,168 @@ from types import SimpleNamespace
 import pytest
 
 from sentinel import cli
+from sentinel.local_auth import initialize_state
 from sentinel.tools.remediation import RemediationClientError
 
 _FIXTURE_DIR = (
     Path(__file__).resolve().parents[2]
     / "services/mock-service/internal/incidents/fixtures"
 )
+
+
+def test_sqlite_review_survives_cli_process_restart(tmp_path):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database = str(
+        initialize_state(tmp_path / "private").with_name("checkpoint.sqlite3")
+    )
+    harness = textwrap.dedent("""\
+        import runpy
+        import sys
+        from contextlib import nullcontext
+        from sentinel import cli
+
+        fixtures = runpy.run_path(sys.argv.pop(1))
+
+        def diagnostics():
+            assert '--id' in sys.argv, 'Resuming must not repeat diagnostics'
+            return nullcontext(fixtures['FixtureDiagnostics']())
+
+        def action(*args):
+            raise AssertionError('SQLite review must not construct an action client')
+
+        cli.HTTPDiagnosticClient = diagnostics
+        cli.HTTPRemediationClient = action
+        sys.stdin.isatty = lambda: True
+        cli.input = lambda prompt: sys.stdin.readline().rstrip('\\n')
+        raise SystemExit(cli.main())
+        """)
+
+    def cli_command(*args):
+        return [
+            sys.executable,
+            "-c",
+            harness,
+            str(Path(__file__).resolve()),
+            "--checkpoint-db",
+            database,
+            *args,
+        ]
+
+    def run_cli(*args, decision=""):
+        return subprocess.run(
+            cli_command(*args),
+            input=decision,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    start = run_cli(
+        "--id", "diag-db-auth", "--service", "api", "--summary", "Login failure"
+    )
+    assert start.returncode == 0, start.stderr
+    pending = json.loads(start.stdout)
+    thread_id = pending["thread_id"]
+    assert pending["checkpoint_outcome"] == "awaiting_approval"
+
+    inspect = run_cli("--inspect-thread", thread_id)
+    assert inspect.returncode == 0, inspect.stderr
+    assert json.loads(inspect.stdout) == pending
+
+    unknown = run_cli("--inspect-thread", "missing-thread")
+    assert unknown.returncode == 2
+    assert "Checkpoint thread not found" in unknown.stderr
+
+    with subprocess.Popen(
+        cli_command("--resume-thread", thread_id),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as competing_review:
+        proposal_lines = []
+        for line in competing_review.stdout:
+            proposal_lines.append(line)
+            if line == "}\n":
+                break
+        assert json.loads("".join(proposal_lines)) == pending
+        resumed = run_cli(
+            "--resume-thread", thread_id, decision="reject\nlocal-reviewer\n"
+        )
+        _, error = competing_review.communicate("approve\nother-reviewer\n", timeout=60)
+        assert competing_review.returncode == 2
+        assert "The checkpoint changed during review" in error
+    assert resumed.returncode == 0, resumed.stderr
+    shown, offset = json.JSONDecoder().raw_decode(resumed.stdout)
+    assert shown == pending
+    finished = json.loads(resumed.stdout[offset:])
+    assert finished["thread_id"] == thread_id
+    assert finished["report"]["outcome"] == "rejected"
+    assert finished["report"]["execution_receipt"] is None
+    assert finished["report"]["verification_result"] is None
+
+    inspect = run_cli("--inspect-thread", thread_id)
+    assert inspect.returncode == 0, inspect.stderr
+    assert json.loads(inspect.stdout) == finished
+
+    repeated = run_cli(
+        "--resume-thread", thread_id, decision="approve\nlocal-reviewer\n"
+    )
+    assert repeated.returncode == 2
+    assert "Thread is not awaiting an approval-only decision" in repeated.stderr
+
+
+@pytest.mark.parametrize("storage", ["missing", "corrupt"])
+def test_saved_review_fails_for_unusable_database(tmp_path, capsys, storage):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database = initialize_state(tmp_path / "private").with_name("checkpoint.sqlite3")
+    if storage == "corrupt":
+        database.write_bytes(b"not a SQLite database")
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["--checkpoint-db", str(database), "--inspect-thread", "saved-thread"])
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Checkpoint database is unavailable, invalid, or busy" in captured.err
+    assert database.exists() == (storage == "corrupt")
+
+
+def test_saved_review_rejects_incompatible_workflow_version(
+    tmp_path, monkeypatch, capsys
+):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    database = initialize_state(tmp_path / "private").with_name("checkpoint.sqlite3")
+    database_args = ["--checkpoint-db", str(database)]
+    with monkeypatch.context() as previous_release:
+        previous_release.setattr(cli, "_CHECKPOINT_VERSION", 0)
+        previous_release.setattr(
+            cli, "HTTPDiagnosticClient", lambda: nullcontext(FixtureDiagnostics())
+        )
+        assert (
+            cli.main(
+                [
+                    *database_args,
+                    "--id",
+                    "diag-db-auth",
+                    "--service",
+                    "api",
+                    "--summary",
+                    "Login failure",
+                ]
+            )
+            == 0
+        )
+    pending = json.loads(capsys.readouterr().out)
+    assert pending["checkpoint_outcome"] == "awaiting_approval"
+
+    with pytest.raises(SystemExit, match="2"):
+        cli.main([*database_args, "--inspect-thread", pending["thread_id"]])
+
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Unsupported checkpoint workflow version" in captured.err
 
 
 class FixtureDiagnostics:
@@ -236,11 +395,11 @@ def test_cli_flag_wires_interactive_clients_and_keeps_read_only_default(
     diagnostics, action = _clients()
     monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(cli, "HTTPDiagnosticClient", lambda: nullcontext(diagnostics))
+    monkeypatch.setattr(cli, "workflow_token", lambda: "test-token")
     monkeypatch.setattr(
-        cli, "HTTPRemediationClient", lambda incident_id: nullcontext(action)
+        cli, "HTTPRemediationClient", lambda incident_id, *, token: nullcontext(action)
     )
-    answers = iter(["reject", "local-reviewer"])
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr("builtins.input", lambda _: "reject")
     arguments = ["--id", "diag-db-auth", "--service", "api", "--summary", "test"]
     assert cli.main([*arguments, "--simulated-remediation"]) == 0
     assert action.calls == []
@@ -251,3 +410,70 @@ def test_cli_flag_wires_interactive_clients_and_keeps_read_only_default(
     assert cli.main(arguments) == 0
     assert action.calls == []
     assert '"investigation_stop_reason": "checks_complete"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_private_durable_review_binds_os_owner(tmp_path, monkeypatch, capsys, decision):
+    pytest.importorskip("langgraph.checkpoint.sqlite")
+    diagnostics, action = _clients()
+    database = initialize_state(tmp_path / "private").with_name("review.sqlite3")
+    store = ["--checkpoint-db", str(database)]
+    monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(cli, "HTTPDiagnosticClient", lambda: nullcontext(diagnostics))
+    monkeypatch.setattr(cli, "workflow_token", lambda: "test-token")
+
+    class FixtureDurableAction(FakeAction):
+        def get_ledger_id(self, action_id):
+            return "a" * 32
+
+        def get_receipt(self, action_id, *, ledger_id):
+            assert ledger_id == "a" * 32
+            return super().get_receipt(action_id)
+
+        def execute(self, proposal, approval, action_id, *, ledger_id):
+            assert ledger_id == "a" * 32
+            return super().execute(proposal, approval, action_id)
+
+    class FixtureBoundHealth(FixtureDiagnostics):
+        def read_bound_health(self, incident_id, service, ledger_id):
+            assert ledger_id == "a" * 32
+            return self.read("health", incident_id, service)
+
+    action = FixtureDurableAction()
+    diagnostics = FixtureBoundHealth()
+    diagnostics.action = action
+    monkeypatch.setattr(
+        cli, "HTTPRemediationClient", lambda incident_id, *, token: nullcontext(action)
+    )
+    assert (
+        cli.main(
+            [
+                *store,
+                "--simulated-remediation",
+                "--id",
+                "diag-db-auth",
+                "--service",
+                "api",
+                "--summary",
+                "Login failure",
+            ]
+        )
+        == 0
+    )
+    pending = json.loads(capsys.readouterr().out)
+    thread = pending["thread_id"]
+    assert action.calls == []
+    with monkeypatch.context() as different_user:
+        different_user.setattr(cli, "operator_identity", lambda: "wrong-account")
+        for command in ("--inspect-thread", "--resume-thread"):
+            with pytest.raises(SystemExit, match="2"):
+                cli.main([*store, command, thread])
+        assert not capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda _: decision)
+    assert cli.main([*store, "--resume-thread", thread]) == 0
+    output = capsys.readouterr().out
+    _, offset = json.JSONDecoder().raw_decode(output)
+    report = json.loads(output[offset:])["report"]
+    assert report["approval_decision"]["operator_id"] == cli.operator_identity()
+    assert report["outcome"] == ("verified" if decision == "approve" else "rejected")
+    assert action.calls == (["get", "post"] if decision == "approve" else [])

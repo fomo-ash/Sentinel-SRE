@@ -37,7 +37,7 @@ type HealthSnapshot struct {
 	Checks     []HealthCheck `json:"checks"`
 }
 
-// Store holds immutable fixture observations and process-local remediation state.
+// Store holds immutable fixtures and optional durable remediation state.
 // The mutex protects all mutable action state, so a reader never sees an
 // applied receipt without the matching simulated health change.
 type Store struct {
@@ -48,6 +48,8 @@ type Store struct {
 	healthOverlay map[string]HealthSnapshot
 	actions       map[string]appliedAction
 	approvalUses  map[string]string
+	ledger        *durableLedger
+	ledgerFailed  bool
 }
 
 // ValidID restricts lookups to synthetic incident IDs, never file paths or URLs.

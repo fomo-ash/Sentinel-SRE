@@ -102,6 +102,113 @@ def _response(pending, decision="approve"):
     }
 
 
+@pytest.mark.parametrize(
+    "failure", ["before_post", "after_commit", "replacement", "verification"]
+)
+def test_durable_action_recovers_checkpointed_intent(tmp_path, failure):
+    sqlite = pytest.importorskip("langgraph.checkpoint.sqlite")
+
+    class Interruption(BaseException):
+        pass
+
+    class DurableAction(FakeActionClient):
+        ledger_id = "a" * 32
+        fail_at = failure
+
+        def get_ledger_id(self, action_id):
+            return self.ledger_id
+
+        def get_receipt(self, action_id, *, ledger_id):
+            if ledger_id != self.ledger_id:
+                raise RemediationClientError("unavailable")
+            return super().get_receipt(action_id)
+
+        def execute(self, proposal, approval, action_id, *, ledger_id):
+            assert ledger_id == self.ledger_id
+            if self.fail_at == "before_post":
+                raise Interruption
+            receipt = super().execute(proposal, approval, action_id)
+            if self.fail_at in ("after_commit", "replacement"):
+                raise Interruption
+            return receipt
+
+    class DurableDiagnostics(FixtureClient):
+        def read_bound_health(self, incident_id, service, ledger_id):
+            assert ledger_id == action.ledger_id
+            if action.fail_at == "verification":
+                raise Interruption
+            (receipt,) = action.ledger.values()
+            return {
+                "incident_id": incident_id,
+                "service": service,
+                "observed_at": receipt["applied_at"],
+                "status": "healthy",
+                "checks": [
+                    {
+                        "id": "db_login_restored",
+                        "status": "healthy",
+                        "detail": "Restored",
+                    }
+                ],
+            }
+
+    action = DurableAction()
+    config = {
+        "configurable": {
+            "thread_id": "restart",
+            "investigation_mode": "simulated",
+            "remediation_mode": "simulated",
+        }
+    }
+    path = str(tmp_path / "checkpoint.sqlite3")
+    with sqlite.SqliteSaver.from_conn_string(path) as saver:
+        graph = build_graph(
+            diagnostic_client=DurableDiagnostics(),
+            remediation_client=action,
+            checkpointer=saver,
+        )
+        pending = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-db-auth",
+                    "service": "api",
+                    "summary": "Investigate the synthetic incident",
+                }
+            },
+            config,
+            durability="sync",
+        )
+        assert not action.calls
+        with pytest.raises(Interruption):
+            graph.invoke(Command(resume=_response(pending)), config, durability="sync")
+        intent = graph.get_state(config).values["execution_intent"]
+        assert intent["ledger_id"] == "a" * 32
+        assert (
+            intent["decision_id"]
+            == graph.get_state(config).values["approval_decision"]["decision_id"]
+        )
+
+    action.fail_at = None
+    if failure == "replacement":
+        action.ledger_id = "b" * 32
+        action.ledger.clear()
+    with sqlite.SqliteSaver.from_conn_string(path) as saver:
+        graph = build_graph(
+            diagnostic_client=DurableDiagnostics(),
+            remediation_client=action,
+            checkpointer=saver,
+        )
+        result = graph.invoke(None, config, durability="sync")
+
+    assert action.calls.count(("post", intent["action_id"])) == 1
+    if failure == "replacement":
+        assert result["remediation_outcome"] == "execution_unknown"
+        assert result["execution_receipt"] is None
+    else:
+        assert result["remediation_outcome"] == "verified"
+        assert result["execution_receipt"] == action.ledger[intent["action_id"]]
+
+
 def test_pending_and_rejected_decisions_never_call_action_client():
     graph, client, config, pending = _start()
     assert pending["__interrupt__"]

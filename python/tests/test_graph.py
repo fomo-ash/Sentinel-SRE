@@ -1,4 +1,5 @@
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 
 from sentinel.graph import build_graph
 
@@ -24,6 +25,18 @@ def test_intake_sets_initial_state_and_checkpoints():
     assert result["remediation_outcome"] is None
     assert result["remediation_report"] is None
     assert graph.get_state(config).values == result
+
+
+def test_graph_instances_can_share_an_injected_checkpointer():
+    checkpointer = InMemorySaver()
+    config = {"configurable": {"thread_id": "shared-checkpoint"}}
+    result = build_graph(checkpointer=checkpointer).invoke(
+        {"incident": {"id": "inc-1", "service": "api", "summary": "5xx spike"}},
+        config,
+    )
+
+    assert build_graph(checkpointer=checkpointer).get_state(config).values == result
+    assert build_graph().get_state(config).values == {}
 
 
 def test_intake_clears_caller_supplied_phase6_records_on_reused_thread():
