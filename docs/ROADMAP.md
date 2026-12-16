@@ -85,4 +85,6 @@ The first next-phase slice adds a read-only snapshot directory adapter and `sent
 
 A direct `sentinel probe` command now measures one explicitly supplied API GET response and reports status and elapsed time. It never infers a cause or severity from that one request. [Probe guide](PROJECT_SNAPSHOT_ADAPTER.md)
 
+The next read-only integration adds `sentinel observe` with operator-configured Prometheus and Loki queries. It maps one health vector, request counts, p95 latency, and bounded logs into the existing diagnostic graph, calculating the error ratio from compatible counts and labeling the p95 as source-calculated. The adapter does not broaden the current severity or cause policies. [Setup and limits](OBSERVABILITY_ADAPTER.md)
+
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)

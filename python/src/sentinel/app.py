@@ -15,6 +15,7 @@ from sentinel import cli
 from sentinel.local_auth import initialize_state
 from sentinel.tools.api_probe import probe_api
 from sentinel.tools.diagnostics import DiagnosticReadError, HTTPDiagnosticClient
+from sentinel.tools.observability import ObservabilityClient, load_observability_config
 from sentinel.tools.snapshot_files import SnapshotDirectoryClient
 
 
@@ -199,6 +200,21 @@ def _analyze(args) -> int:
     return 0
 
 
+def _observe(args) -> int:
+    arguments = argparse.Namespace(
+        id=args.id, service=args.service, summary=args.summary
+    )
+    config = load_observability_config(args.config)
+    with ObservabilityClient(
+        config,
+        prometheus_token_file=args.prometheus_token_file,
+        loki_token_file=args.loki_token_file,
+    ) as client:
+        report = cli._read_only(arguments, client)
+    _print_report(report, args.format)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] == "investigate":
@@ -240,6 +256,16 @@ def main(argv: list[str] | None = None) -> int:
     analyze.add_argument("--service", required=True)
     analyze.add_argument("--summary", required=True)
     analyze.add_argument("--format", choices=("text", "json"), default="text")
+    observe = commands.add_parser(
+        "observe", help="Investigate configured Prometheus and Loki data (read-only)"
+    )
+    observe.add_argument("--config", type=Path, required=True)
+    observe.add_argument("--id", required=True)
+    observe.add_argument("--service", required=True)
+    observe.add_argument("--summary", required=True)
+    observe.add_argument("--prometheus-token-file", type=Path)
+    observe.add_argument("--loki-token-file", type=Path)
+    observe.add_argument("--format", choices=("text", "json"), default="text")
     probe = commands.add_parser(
         "probe", help="Measure one GET response from a project API"
     )
@@ -266,6 +292,8 @@ def main(argv: list[str] | None = None) -> int:
             return _demo(args)
         elif args.command == "analyze":
             return _analyze(args)
+        elif args.command == "observe":
+            return _observe(args)
         elif args.command == "probe":
             result = probe_api(args.url, timeout=args.timeout)
             if args.format == "json":

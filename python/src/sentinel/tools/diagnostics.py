@@ -42,6 +42,7 @@ class _Metric(_StrictModel):
     value: float = Field(allow_inf_nan=False)
     unit: str = Field(min_length=1, max_length=32)
     window: str = Field(min_length=1, max_length=32)
+    calculation: str | None = Field(default=None, max_length=128)
 
 
 class _LogEntry(_StrictModel):
@@ -62,7 +63,7 @@ class _Snapshot(_StrictModel):
     incident_id: str = Field(pattern=_INCIDENT_ID.pattern)
     service: str = Field(min_length=1, max_length=64)
     observed_at: str
-    source_type: Literal["snapshot"] | None = None
+    source_type: Literal["snapshot", "observability"] | None = None
 
     @field_validator("observed_at")
     @classmethod
