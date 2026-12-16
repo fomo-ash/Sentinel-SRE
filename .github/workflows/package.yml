@@ -66,6 +66,8 @@ jobs:
         run: |
           import subprocess
           import sys
+          from pathlib import Path
+          Path('python/.pytest_cache').mkdir(exist_ok=True)
           result = subprocess.run([sys.executable, '-m', 'pytest', '-q', 'python/tests', '--basetemp=python/.pytest_cache/package-ci', '--tb=short'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
           print(result.stdout)
           if result.returncode:
