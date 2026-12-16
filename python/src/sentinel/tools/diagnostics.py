@@ -62,6 +62,7 @@ class _Snapshot(_StrictModel):
     incident_id: str = Field(pattern=_INCIDENT_ID.pattern)
     service: str = Field(min_length=1, max_length=64)
     observed_at: str
+    source_type: Literal["snapshot"] | None = None
 
     @field_validator("observed_at")
     @classmethod
@@ -152,7 +153,7 @@ def validate_diagnostic_response(
         raise DiagnosticReadError("invalid_response")
     if kind == "logs" and limit is not None and len(items) > limit:
         raise DiagnosticReadError("invalid_response")
-    return snapshot.model_dump(mode="json")
+    return snapshot.model_dump(mode="json", exclude_none=True)
 
 
 class HTTPDiagnosticClient:
@@ -257,6 +258,8 @@ class HTTPDiagnosticClient:
             data = response.json()
         except ValueError as exc:
             raise DiagnosticReadError("invalid_response") from exc
+        if isinstance(data, dict) and "source_type" in data:
+            raise DiagnosticReadError("invalid_response")
         return validate_diagnostic_response(
             kind, incident_id, service, data, limit=limit
         )

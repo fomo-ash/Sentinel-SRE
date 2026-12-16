@@ -81,4 +81,8 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases
 
 The demo text report includes observations, source references, timestamps, and a decision explanation so users can inspect both evidence and diagnosis-policy coverage.
 
+The first next-phase slice adds a read-only snapshot directory adapter and `sentinel analyze` for exported project data. The existing graph and narrow severity/diagnosis policies apply. Metric calculations, freshness checks, service objectives, broader diagnosis rules, and live adapters remain planned in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md). [Snapshot format](PROJECT_SNAPSHOT_ADAPTER.md)
+
+A direct `sentinel probe` command now measures one explicitly supplied API GET response and reports status and elapsed time. It never infers a cause or severity from that one request. [Probe guide](PROJECT_SNAPSHOT_ADAPTER.md)
+
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)

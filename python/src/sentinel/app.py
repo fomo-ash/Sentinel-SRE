@@ -13,7 +13,9 @@ from pathlib import Path
 
 from sentinel import cli
 from sentinel.local_auth import initialize_state
+from sentinel.tools.api_probe import probe_api
 from sentinel.tools.diagnostics import DiagnosticReadError, HTTPDiagnosticClient
+from sentinel.tools.snapshot_files import SnapshotDirectoryClient
 
 
 def state_directory() -> Path:
@@ -109,39 +111,13 @@ def demo_service(binary: Path):
                     process.wait(timeout=5)
 
 
-def _demo(args) -> int:
-    available = {row["incident_id"]: row for row in scenarios()}
-    if args.scenario not in available:
-        raise ValueError("Unknown scenario. Use 'sentinel scenarios' to list fixtures.")
-    fixture = available[args.scenario]
-    binary = args.mock_binary or mock_binary()
-    arguments = argparse.Namespace(
-        id=args.scenario,
-        service=fixture["service"],
-        summary=args.summary,
-    )
-    if args.remediate and not sys.stdin.isatty():
-        raise ValueError("Remediation review requires an interactive terminal")
-    with demo_service(binary.absolute()):
-        if args.remediate:
-            return cli.main(
-                [
-                    "--id",
-                    arguments.id,
-                    "--service",
-                    arguments.service,
-                    "--summary",
-                    arguments.summary,
-                    "--simulated-remediation",
-                ]
-            )
-        with HTTPDiagnosticClient() as client:
-            report = cli._read_only(arguments, client)
-    if args.format == "json":
+def _print_report(report: dict, output_format: str) -> None:
+    if output_format == "json":
         print(json.dumps(report, indent=2))
     else:
         diagnosis = report["diagnosis"] or {}
-        print(f"Incident {arguments.id} ({arguments.service})")
+        incident = report["incident"]
+        print(f"Incident {incident['id']} ({incident['service']})")
         print(f"Severity {report['final_severity']}")
         print(
             f"Investigation {report['investigation_stop_reason']}, "
@@ -179,6 +155,47 @@ def _demo(args) -> int:
             )
         for question in diagnosis.get("unresolved_questions", []):
             print(f"Follow-up: {question}")
+
+
+def _demo(args) -> int:
+    available = {row["incident_id"]: row for row in scenarios()}
+    if args.scenario not in available:
+        raise ValueError("Unknown scenario. Use 'sentinel scenarios' to list fixtures.")
+    fixture = available[args.scenario]
+    binary = args.mock_binary or mock_binary()
+    arguments = argparse.Namespace(
+        id=args.scenario,
+        service=fixture["service"],
+        summary=args.summary,
+    )
+    if args.remediate and not sys.stdin.isatty():
+        raise ValueError("Remediation review requires an interactive terminal")
+    with demo_service(binary.absolute()):
+        if args.remediate:
+            return cli.main(
+                [
+                    "--id",
+                    arguments.id,
+                    "--service",
+                    arguments.service,
+                    "--summary",
+                    arguments.summary,
+                    "--simulated-remediation",
+                ]
+            )
+        with HTTPDiagnosticClient() as client:
+            report = cli._read_only(arguments, client)
+    _print_report(report, args.format)
+    return 0
+
+
+def _analyze(args) -> int:
+    arguments = argparse.Namespace(
+        id=args.id, service=args.service, summary=args.summary
+    )
+    client = SnapshotDirectoryClient(args.snapshot_dir)
+    report = cli._read_only(arguments, client)
+    _print_report(report, args.format)
     return 0
 
 
@@ -215,6 +232,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Review a synthetic action interactively",
     )
     demo.add_argument("--format", choices=("text", "json"), default="text")
+    analyze = commands.add_parser(
+        "analyze", help="Investigate exported project snapshots (read-only)"
+    )
+    analyze.add_argument("--snapshot-dir", type=Path, required=True)
+    analyze.add_argument("--id", required=True, help="Incident ID beginning with diag-")
+    analyze.add_argument("--service", required=True)
+    analyze.add_argument("--summary", required=True)
+    analyze.add_argument("--format", choices=("text", "json"), default="text")
+    probe = commands.add_parser(
+        "probe", help="Measure one GET response from a project API"
+    )
+    probe.add_argument("--url", required=True)
+    probe.add_argument("--timeout", type=float, default=5.0)
+    probe.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args(arguments)
     try:
         if args.command == "init":
@@ -233,6 +264,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{row['incident_id']}  {row['service']}  {row['status']}")
         elif args.command == "demo":
             return _demo(args)
+        elif args.command == "analyze":
+            return _analyze(args)
+        elif args.command == "probe":
+            result = probe_api(args.url, timeout=args.timeout)
+            if args.format == "json":
+                print(json.dumps(result, indent=2))
+            else:
+                print(f"GET {result['url']}")
+                print(f"Response {result['status']} in {result['elapsed_ms']:g} ms")
+                print(
+                    "A single response cannot identify the cause or incident "
+                    "severity. Add health, metrics, and logs for diagnosis."
+                )
     except DiagnosticReadError as exc:
         parser.error(f"Demo diagnostic read failed ({exc.category})")
     except (OSError, ValueError) as exc:
