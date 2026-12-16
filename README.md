@@ -89,9 +89,10 @@ The text report shows each current observation with its evidence ID, source, and
 | --- | --- | --- |
 | Try Sentinel on your laptop | Install the wheel and run `sentinel demo` | The observations come from one selected embedded fixture. |
 | Classify an alert from your own project | Pass the incident summary into the Python graph | The baseline has fixed phrase coverage and can return `unknown`. |
-| Analyze exported observations from your project | Export three local JSON snapshots and run `sentinel analyze` | Uses current narrow severity and diagnosis policies. No live connector. |
+| Analyze exported observations from your project | Export three local JSON snapshots and run `sentinel analyze` | Uses current narrow severity and diagnosis policies. |
 | Check one live API response | Run `sentinel probe --url https://your-service.example.com/health` | Reports status and elapsed time; one response does not establish a cause or severity. |
-| Diagnose an incident in your running application | Requires your diagnostic adapter or local facade | The shipped live HTTP client uses the mock service contract. Broader causes need diagnosis-policy work. |
+| Read your Prometheus metrics and Loki logs | Configure fixed queries and run `sentinel observe` | Read-only integration; current severity and diagnosis coverage remains narrow. |
+| Diagnose an incident in your running application | Connect Prometheus and Loki through `sentinel observe`, or provide another diagnostic adapter | The current cause policy only recognizes a narrow simulated database-login mechanism. |
 | Rehearse human approval and recovery | Run the database-login demo and approve or reject | The single permitted action changes the simulated health overlay. |
 | Recover a saved exercise after a crash | Use the durable SQLite workflow and original Go ledger | Preserve both stores and the same account and credential. |
 | Ask an LLM to interpret evidence | Install the provider extra and configure the Python API | Model output still passes citation and diagnosis policy. |
@@ -310,7 +311,8 @@ The baseline has limited phrase coverage and may return `unknown`. This example 
 | Classify incident reports | Import the graph and supply report facts. Optional model mode needs a configured provider. |
 | Rehearse an existing scenario | Run a demo fixture with a report summary relevant to your exercise. Observations remain the selected synthetic fixture. |
 | Investigate exported application health, metrics, and logs | Export three JSON files and run `sentinel analyze`; see the [snapshot adapter guide](docs/PROJECT_SNAPSHOT_ADAPTER.md). |
-| Investigate live application health, metrics, and logs | Implement a `DiagnosticClient` adapter or a local HTTP facade that returns the required observation contracts. |
+| Investigate other live monitoring systems | Implement a `DiagnosticClient` adapter or a local HTTP facade that returns the required observation contracts. |
+| Investigate Prometheus and Loki data | Configure the [observability adapter](docs/OBSERVABILITY_ADAPTER.md) and run `sentinel observe`. |
 | Add custom simulation scenarios | Extend Go fixtures and validate their matching incident and service IDs. The alpha ships the six listed fixtures. |
 | Recognize additional causes | Add evidence-grounding policy and evaluation cases for each supported mechanism. The existing diagnosis policy is narrow. |
 | Execute actions against another service | Design an explicit action contract, approval binding, idempotency, credentials, and verification policy, with failure and recovery tests. |
@@ -318,6 +320,8 @@ The baseline has limited phrase coverage and may return `unknown`. This example 
 The shipped snapshot adapter uses the same graph and validates the exported observations. From the `python` directory, run `sentinel analyze --snapshot-dir C:\path\to\snapshots --id diag-my-api --service my-api --summary "API requests are slow"`. See the [snapshot format and example](docs/PROJECT_SNAPSHOT_ADAPTER.md). This command performs only diagnostic reads.
 
 For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
+
+For live observability data, configure your service's PromQL and LogQL expressions in a local file, then run `sentinel observe --config C:\path\to\observability.json --id diag-my-api --service my-api --summary "API requests are slow"`. The [observability setup guide](docs/OBSERVABILITY_ADAPTER.md) lists the exact fields, calculation, authentication support, and limits. Sentinel needs your service to already publish metrics and logs.
 
 A live diagnostic adapter implements this existing interface.
 

@@ -1,6 +1,6 @@
 # Next session plan: useful diagnosis from real project data
 
-This document is the implementation plan for broader project diagnosis. The first slice, a read-only adapter for exported local snapshots, is implemented in [PROJECT_SNAPSHOT_ADAPTER.md](PROJECT_SNAPSHOT_ADAPTER.md). The current alpha still has a narrow severity and diagnosis policy; the remaining phases below are planned work.
+This document is the implementation plan for broader project diagnosis. The local snapshot adapter and a configured Prometheus/Loki adapter are implemented in [PROJECT_SNAPSHOT_ADAPTER.md](PROJECT_SNAPSHOT_ADAPTER.md) and [OBSERVABILITY_ADAPTER.md](OBSERVABILITY_ADAPTER.md). The current alpha still has a narrow severity and diagnosis policy; the remaining phases below are planned work.
 
 ## Goal
 
@@ -45,15 +45,15 @@ The text explanation currently describes this rule coverage. It does not mean th
 
 ### 1. Define a project adapter contract
 
-The first slice reuses the existing read-only `DiagnosticClient` interface for health checks, metrics, and bounded logs. Users can export three JSON snapshots from another project and analyze them locally. The current Go fixture service remains another implementation. A live adapter, explicit credential configuration, freshness checks, and time-window validation still need to be built. Do not silently accept arbitrary URLs or credentials from incident text.
+The existing read-only `DiagnosticClient` interface now has local snapshot and configured Prometheus/Loki implementations. A user can export three JSON snapshots or connect live observability endpoints. The current Go fixture service remains another implementation. Broader authentication schemes, route-level analysis, freshness across all evidence kinds, and complete time-window validation still need to be built. Do not silently accept arbitrary URLs or credentials from incident text.
 
-Completed: local snapshot directory adapter, CLI command, file provenance, format guide, and tests for identity, invalid files, and graph use. Remaining: sample live adapter, credential configuration reference, and tests for stale, timeout, and unauthorized results. A live connection must be opt-in; `demo` remains local and synthetic.
+Completed: local snapshot directory adapter and configured Prometheus/Loki adapter, CLI commands, source provenance, setup guides, and tests for identity, invalid files, stale Prometheus samples, unauthorized results, and graph use. Remaining: broader live source and authentication support, route-level breakdown, and full freshness and window validation. A live connection is opt-in; `demo` remains local and synthetic.
 
 ### 2. Define evidence quality and metric calculations
 
 Represent every metric with name, numeric value, unit, aggregation, window start/end, sample count when available, source, and observation time. Keep an absent measurement distinct from zero. Mark snapshots stale when their age exceeds a configured maximum. Reject or flag mismatched windows rather than comparing them as if simultaneous.
 
-For raw request counters, compute an error ratio only when the adapter provides compatible counts:
+The Prometheus/Loki adapter now computes an error ratio from configured total and failed request count queries. Other adapters should compute an error ratio only when they provide compatible counts:
 
 ```text
 error_ratio = failed_requests / total_requests

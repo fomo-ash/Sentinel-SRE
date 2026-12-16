@@ -22,6 +22,8 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
             observation = (
                 f"{item['name']}={item['value']:g} {item['unit']} over {item['window']}"
             )
+            if item.get("calculation"):
+                observation += f" ({item['calculation']})"
         else:
             observation = (
                 f"{item['timestamp']} [{item['level']}] "
@@ -36,7 +38,15 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                 "source_ref": (
                     f"file:{kind}.json#{items_key}/{item['id']}"
                     if result.get("source_type") == "snapshot"
-                    else f"GET /incidents/{incident_id}/{kind}#{items_key}/{item['id']}"
+                    else (
+                        f"{'loki' if kind == 'logs' else 'prometheus'}:"
+                        f"{kind}/{item['id']}"
+                        if result.get("source_type") == "observability"
+                        else (
+                            f"GET /incidents/{incident_id}/{kind}"
+                            f"#{items_key}/{item['id']}"
+                        )
+                    )
                 ),
                 "observed_at": observed_at,
                 "observation": observation[:320],
