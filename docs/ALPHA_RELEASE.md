@@ -18,6 +18,8 @@ The local Windows wheel was built from the source archive and passed Twine metad
 
 The repository Python suite passed all 327 tests. Ruff lint and formatting checks passed for source, tests, retrieval, evaluation, and the packaging hook.
 
+The package workflow at commit `1e62ce1` passed Windows x64 and Linux x64 builds, clean wheel installation and demo checks, Python tests, and Go race tests. The macOS job is queued on GitHub's hosted runner. Publication requires that job to finish and the PyPI account to be configured. [Platform build run](https://github.com/fomo-ash/Sentinel-SRE/actions/runs/49753652494)
+
 ## Publish
 
 Create a PyPI account and configure two-factor authentication. Add a pending Trusted Publisher for the project with these values.
