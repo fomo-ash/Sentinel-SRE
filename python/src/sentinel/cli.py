@@ -72,6 +72,7 @@ def _read_only(
         "evidence": result["evidence"],
         "diagnostic_failures": result["diagnostic_failures"],
         "quality_notes": result.get("quality_notes", []),
+        "route_findings": result.get("route_findings", []),
         "diagnosis": result["diagnosis"],
     }
 

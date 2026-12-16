@@ -61,7 +61,7 @@ error_ratio = failed_requests / total_requests
 
 Require `total_requests > 0`; otherwise the ratio is unknown. Define which status codes count as failures in service configuration. For raw latency samples, compute p50/p95 using a documented quantile convention and a minimum sample count. Prefer native histogram/quantile data from the source when raw samples are unavailable, and label it as source-calculated. Never present a metric as Sentinel-calculated when it was supplied by an adapter.
 
-Completed: optional metric time/count fields, configurable live freshness and minimum-volume gates, quality notes, boundary and zero-denominator tests, and human-readable calculation provenance. Remaining: versioned aggregation metadata, full source-window validation, and route-level grouping.
+Completed: optional metric time/count fields, configurable live freshness and minimum-volume gates, quality notes, boundary and zero-denominator tests, human-readable calculation provenance, and bounded grouped route metrics with sampled trends. Remaining: versioned aggregation metadata, full source-window validation, and route-specific causal evaluation.
 
 ### 3. Add explicit, configurable severity policy
 
@@ -76,7 +76,7 @@ latency_burn = observed_latency_p95 / latency_objective_p95
 
 These are ratios to configured objectives, not severity levels by themselves. A policy must explicitly map sustained burn, affected scope, and duration to severity. Avoid averaging unrelated metrics into an opaque score. Report each trigger, threshold, observed value, window, and missing input. Keep stated user impact from the incident report separate from measured technical impact and show conflicts for review.
 
-Completed: strict threshold config, deterministic threshold decision after the diagnostic loop, checkpointed explanation and evidence IDs, and tests for missing data, conflicting report impact, and threshold ordering. Remaining: duration semantics beyond one configured window, isolated-impact scope, and reviewed objective choices.
+Completed: strict threshold config, deterministic threshold decision after the diagnostic loop, checkpointed explanation and evidence IDs, tests for missing data, conflicting report impact, and threshold ordering, plus route-level sampled threshold comparisons. Remaining: continuous-duration semantics, isolated-impact scope, and reviewed objective choices.
 
 ### 4. Expand causal hypotheses and next checks
 

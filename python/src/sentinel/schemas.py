@@ -270,6 +270,7 @@ class InvestigationState(TypedDict):
     diagnostic_error: NotRequired[DiagnosticFailureCategory | None]
     diagnostic_failures: NotRequired[list[DiagnosticFailure]]
     quality_notes: NotRequired[list[str]]
+    route_findings: NotRequired[list[dict]]
     investigation_round: NotRequired[int]
     tool_call_count: NotRequired[int]
     diagnostic_latency_ms: NotRequired[float]

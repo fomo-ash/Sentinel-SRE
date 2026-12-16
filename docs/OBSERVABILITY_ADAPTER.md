@@ -45,6 +45,8 @@ These checks validate query results and the declared window. Sentinel cannot ins
 
 With `diagnosis_policy`, configured dependency components with timeout or connection-refused logs plus elevated errors become *plausible* hypotheses. A configured CPU utilization query at or above its threshold plus high p95 becomes another plausible hypothesis. The report cites evidence IDs and proposes a read-only check that could distinguish causes. Correlation does not become a supported root-cause claim, so the diagnosis remains `inconclusive` and cannot authorize remediation. Adjust the CPU query to return a ratio from 0 to 1 for your service; not all exporters expose the example metric or `component` log label.
 
+To find which routes changed, add the optional grouped `route_analysis` configuration from the [route analysis guide](ROUTE_ANALYSIS.md). It ranks bounded, allowlisted route templates and compares several sampled points without making one request per route.
+
 From the `python` directory, run:
 
 ```powershell
@@ -55,4 +57,4 @@ The ID must use the existing `diag-` namespace. This command makes read-only GET
 
 If a server accepts a Bearer token, put the token alone in a private file and pass `--prometheus-token-file` or `--loki-token-file`. Do not put tokens in the config file, incident description, or command line. The current adapter does not support every provider's authentication scheme. It does not query Grafana dashboards; it queries the underlying Prometheus and Loki APIs.
 
-Without `impact_policy`, severity still uses report wording. Without `diagnosis_policy`, deterministic diagnosis still uses the narrow synthetic database-login mechanism. This adapter does not authorize or execute remediation. Route-level grouping, additional authentication schemes, calibrated causal evaluation, and real-project recovery remain later work in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md).
+Without `impact_policy`, severity still uses report wording. Without `diagnosis_policy`, deterministic diagnosis still uses the narrow synthetic database-login mechanism. This adapter does not authorize or execute remediation. Route-specific causal validation, additional authentication schemes, calibrated evaluation, and real-project recovery remain later work in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md).

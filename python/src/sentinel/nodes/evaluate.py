@@ -115,6 +115,11 @@ def evaluate_evidence(state: InvestigationState) -> dict:
             *state.get("quality_notes", []),
             *(state.get("diagnostic_result") or {}).get("quality_notes", []),
         ],
+        "route_findings": (
+            (state.get("diagnostic_result") or {}).get("route_findings", [])
+            if check["kind"] == "metrics"
+            else state.get("route_findings", [])
+        ),
         "completed_checks": [*state.get("completed_checks", []), check["kind"]],
         "diagnostic_result": None,
         "investigation_stop_reason": (
