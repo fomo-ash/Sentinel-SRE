@@ -47,7 +47,7 @@ The text explanation currently describes this rule coverage. It does not mean th
 
 The existing read-only `DiagnosticClient` interface now has local snapshot and configured Prometheus/Loki implementations. A user can export three JSON snapshots or connect live observability endpoints. The current Go fixture service remains another implementation. Broader authentication schemes, route-level analysis, freshness across all evidence kinds, and complete time-window validation still need to be built. Do not silently accept arbitrary URLs or credentials from incident text.
 
-Completed: local snapshot directory adapter and configured Prometheus/Loki adapter, CLI commands, source provenance, setup guides, and tests for identity, invalid files, stale Prometheus samples, unauthorized results, and graph use. Remaining: broader live source and authentication support, route-level breakdown, and full freshness and window validation. A live connection is opt-in; `demo` remains local and synthetic.
+Completed: local snapshot directory adapter and configured Prometheus/Loki adapter, CLI commands, source provenance, setup guides, route-level breakdown, and tests for identity, invalid files, stale Prometheus samples, unauthorized results, and graph use. Remaining: broader live source and authentication support, complete source-window semantics, and a non-demo project review. A live connection is opt-in; `demo` remains local and synthetic.
 
 ### 2. Define evidence quality and metric calculations
 
@@ -61,7 +61,7 @@ error_ratio = failed_requests / total_requests
 
 Require `total_requests > 0`; otherwise the ratio is unknown. Define which status codes count as failures in service configuration. For raw latency samples, compute p50/p95 using a documented quantile convention and a minimum sample count. Prefer native histogram/quantile data from the source when raw samples are unavailable, and label it as source-calculated. Never present a metric as Sentinel-calculated when it was supplied by an adapter.
 
-Completed: optional metric time/count fields, configurable live freshness and minimum-volume gates, quality notes, boundary and zero-denominator tests, human-readable calculation provenance, and bounded grouped route metrics with sampled trends. Remaining: versioned aggregation metadata, full source-window validation, and route-specific causal evaluation.
+Completed: optional metric time/count fields, configurable live freshness and minimum-volume gates, quality notes, boundary and zero-denominator tests, human-readable calculation provenance, bounded grouped route metrics with sampled trends, opt-in conservative range-selector checks, and route-specific missing/stale/conflict notes. Remaining: versioned aggregation metadata, full PromQL and source-window validation, and route-specific causal evaluation.
 
 ### 3. Add explicit, configurable severity policy
 

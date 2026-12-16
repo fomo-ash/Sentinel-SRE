@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -62,13 +63,27 @@ def _point(raw: object, lower: float, upper: float) -> tuple[float, float]:
         value = float(raw[1])
     except (TypeError, IndexError, KeyError, ValueError) as exc:
         raise DiagnosticReadError("invalid_response") from exc
-    if (
-        not math.isfinite(timestamp)
-        or not math.isfinite(value)
-        or not lower <= timestamp <= upper
-    ):
+    if not math.isfinite(timestamp) or not math.isfinite(value):
         raise DiagnosticReadError("invalid_response")
+    if not lower <= timestamp <= upper:
+        raise DiagnosticReadError("stale")
     return timestamp, value
+
+
+def _quality_notes(skipped: Counter[str]) -> list[str]:
+    reasons = {
+        "missing": "missing a current total, failed, or p95 sample",
+        "stale": "had a stale or future current sample",
+        "skew": "had current samples too far apart",
+        "low_volume": "had fewer requests than the configured minimum",
+        "conflict": "had instant and range values disagree at the same timestamp",
+        "incomplete_trend": "had too few comparable trend samples",
+    }
+    return [
+        f"Route analysis: {skipped[key]} allowlisted route(s) {reason}."
+        for key, reason in reasons.items()
+        if skipped[key]
+    ]
 
 
 def analyze_routes(
@@ -81,8 +96,8 @@ def analyze_routes(
     max_metric_skew_seconds: int,
     impact_policy: ImpactPolicy | None,
     fetch: Callable[[str, dict], dict],
-) -> list[dict]:
-    """Use six grouped GETs, regardless of the configured route count."""
+) -> tuple[list[dict], list[str]]:
+    """Use at most six grouped GETs, regardless of the route count."""
     allowed = set(config.allowed_routes)
     lower = (now - timedelta(seconds=max_sample_age_seconds)).timestamp()
     upper = now.timestamp()
@@ -101,21 +116,33 @@ def analyze_routes(
         for name, query in queries.items()
     }
     candidates = []
+    current_points = {}
+    skipped: Counter[str] = Counter()
     for route in config.allowed_routes:
         rows = [instant[name].get(route) for name in ("total", "failed", "p95")]
         if any(row is None for row in rows):
+            skipped["missing"] += 1
             continue
-        points = [_point(row.get("value"), lower, upper) for row in rows]
+        try:
+            points = [_point(row.get("value"), lower, upper) for row in rows]
+        except DiagnosticReadError as exc:
+            if exc.category != "stale":
+                raise
+            skipped["stale"] += 1
+            continue
         if (
             max(point[0] for point in points) - min(point[0] for point in points)
             > max_metric_skew_seconds
         ):
+            skipped["skew"] += 1
             continue
         total, failed, p95 = (point[1] for point in points)
         if total < 0 or failed < 0 or failed > total or p95 < 0:
             raise DiagnosticReadError("invalid_response")
         if total < minimum_request_count:
+            skipped["low_volume"] += 1
             continue
+        current_points[route] = points
         candidates.append(
             {
                 "route": route,
@@ -136,7 +163,7 @@ def analyze_routes(
     )
     selected = candidates[: config.max_routes]
     if not selected:
-        return []
+        return [], _quality_notes(skipped)
 
     start = now - timedelta(minutes=window_minutes)
     step = window_minutes * 60 / (config.trend_points - 1)
@@ -150,6 +177,7 @@ def analyze_routes(
         )
         for name, query in queries.items()
     }
+    findings = []
     for item in selected:
         route = item["route"]
         sequences = []
@@ -162,6 +190,13 @@ def analyze_routes(
             if len({stamp for stamp, _ in points}) != len(points):
                 raise DiagnosticReadError("invalid_response")
             sequences.append({stamp: value for stamp, value in points})
+        if any(
+            stamp in series
+            and not math.isclose(value, series[stamp], rel_tol=1e-6, abs_tol=1e-9)
+            for (stamp, value), series in zip(current_points[route], sequences)
+        ):
+            skipped["conflict"] += 1
+            continue
         common = sorted(set.intersection(*(set(series) for series in sequences)))
         samples = []
         for stamp in common:
@@ -190,6 +225,8 @@ def analyze_routes(
                 }
             )
         item["trend_samples"] = samples
+        if len(samples) < config.trend_points:
+            skipped["incomplete_trend"] += 1
         item["trend_status"] = (
             "not_configured"
             if impact_policy is None
@@ -201,4 +238,5 @@ def analyze_routes(
             if any(sample["breached_sev2"] for sample in samples)
             else "no_sampled_breach"
         )
-    return selected
+        findings.append(item)
+    return findings, _quality_notes(skipped)
