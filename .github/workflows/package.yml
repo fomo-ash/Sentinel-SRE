@@ -55,7 +55,11 @@ jobs:
           with tempfile.TemporaryDirectory() as folder:
               env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
               for command in (['sentinel', '--version'], ['sentinel', 'doctor'], ['sentinel', 'scenarios']):
-                  subprocess.run(command, cwd=folder, env=env, check=True)
+                  result = subprocess.run(command, cwd=folder, env=env, text=True, capture_output=True)
+                  print(result.stdout)
+                  if result.returncode:
+                      print('::error::' + result.stderr.replace('%', '%25').replace('\n', '%0A'))
+                      raise SystemExit(result.returncode)
               result = subprocess.run(['sentinel', 'demo', '--format', 'json'], cwd=folder, env=env, text=True, capture_output=True, check=True)
               report = json.loads(result.stdout)
               assert report['diagnosis']['status'] == 'supported'
