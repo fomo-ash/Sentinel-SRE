@@ -1,6 +1,22 @@
 # Sentinel
 
-Sentinel is an AI SRE agent for **simulated** incidents, designed with production-grade engineering practices. The current code has typed incident state, input validation, a deterministic classification baseline, optional OpenAI classification and diagnosis routes, opt-in historical retrieval, in-memory checkpoints, a local Go service with synthetic incident health, metrics, and logs reads, and a bounded Python investigation loop. The default investigated route uses deterministic diagnosis; the model route requires explicit opt-in and a provider key. A narrow database login rejection can be supported from current health and log evidence; other observations remain inconclusive. The Go mock service has one local synthetic action and receipt ledger. An opt-in Python graph route can call it only after a checkpointed human approval, then reads incident health again and reports whether recovery was verified. The interactive operator flow is implemented; its human-operated approval review is pending. The current code is not production ready.
+Sentinel helps SRE trainees and platform teams rehearse incident investigation and human-approved recovery on a local simulator. It gathers synthetic health, metrics, and logs, produces a diagnosis, and verifies an approved recovery through a fresh observation. It supports saved reviews, restart recovery, and read-only MCP tools.
+
+The alpha includes six fixed incident fixtures and one allowlisted synthetic database-login restoration. Deterministic diagnosis supports a narrow database authentication failure. Optional model and retrieval integrations have small synthetic evaluations with documented misses. Broader scenarios and infrastructure connectors are future work.
+
+## Alpha package
+
+The `0.1.0a1` artifacts are being prepared for publication. Install a built wheel from `python/dist/` to try the installed commands. The wheel bundles the mock executable.
+
+```powershell
+python -m pip install 'path/to/sentinel_sre-0.1.0a1-py3-none-win_amd64.whl[sqlite]'
+sentinel doctor
+sentinel scenarios
+sentinel demo
+sentinel demo --format json
+```
+
+`sentinel demo --remediate` opens an interactive proposal review. Demo state is temporary. Use `sentinel init` and `sentinel investigate` for the durable workflows described below. The [alpha release guide](docs/ALPHA_RELEASE.md) covers installation, platform checks, and publication.
 
 ## Prerequisites
 

@@ -12,4 +12,5 @@ coverage.xml
 *.sqlite3
 *.sqlite3-*
 *.bolt
+python/.build/
 
