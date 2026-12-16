@@ -1,176 +1,447 @@
 # Sentinel
 
-Sentinel is an AI SRE agent for **simulated** incidents, designed with production-grade engineering practices. The current code has typed incident state, input validation, a deterministic classification baseline, optional OpenAI classification and diagnosis routes, opt-in historical retrieval, in-memory checkpoints, a local Go service with synthetic incident health, metrics, and logs reads, and a bounded Python investigation loop. The default investigated route uses deterministic diagnosis; the model route requires explicit opt-in and a provider key. A narrow database login rejection can be supported from current health and log evidence; other observations remain inconclusive. The Go mock service has one local synthetic action and receipt ledger. An opt-in Python graph route can call it only after a checkpointed human approval, then reads incident health again and reports whether recovery was verified. The interactive operator flow is implemented; its human-operated approval review is pending. The current code is not production ready.
+Sentinel is a local incident investigation and recovery simulator for SRE trainees, platform engineers, and developers testing incident workflows. It gathers synthetic health, metrics, and logs, produces an evidence-backed diagnosis, pauses for a human decision, and verifies an approved synthetic recovery.
 
-## Prerequisites
+The MIT-licensed alpha is `0.1.0a1`. Native wheels bundle the Go mock service. The default demo runs locally with deterministic policies and needs no model credentials. Optional GenAI and historical retrieval integrations are available through the Python API.
 
-- Python 3.11+
-- Go 1.23+
+## Contents
 
-## Python setup
+- [Install and run](#install-and-run)
+- [Features and scenarios](#features-and-scenarios)
+- [Architecture](#architecture)
+- [Why Go and Python](#why-go-and-python)
+- [GenAI and historical retrieval](#genai-and-historical-retrieval)
+- [Use Sentinel with another project](#use-sentinel-with-another-project)
+- [Persistent reviews and recovery](#persistent-reviews-and-recovery)
+- [MCP diagnostics](#mcp-diagnostics)
+- [Configuration](#configuration)
+- [Audit and retention](#audit-and-retention)
+- [Development and tests](#development-and-tests)
+- [Evaluation and release status](#evaluation-and-release-status)
 
-From `python/`:
+## Install and run
+
+Python 3.11 or newer is required. Installing a native wheel includes the mock executable. Building from source also requires Go 1.23 or newer.
+
+The package is being prepared for PyPI publication. Use the built wheel or a successful package workflow artifact until publication is confirmed. Match the wheel to your operating system and CPU architecture.
+
+### Windows PowerShell
+
+**If your terminal is already in the repository's `python` directory**, use these paths. An isolated environment avoids system-directory write permissions and makes the installed command available on activation.
+
+```powershell
+python -m venv .venv-alpha
+.\.venv-alpha\Scripts\python.exe -m pip install '.\dist\sentinel_sre-0.1.0a1-py3-none-win_amd64.whl[sqlite]'
+.\.venv-alpha\Scripts\sentinel.exe doctor
+.\.venv-alpha\Scripts\sentinel.exe scenarios
+.\.venv-alpha\Scripts\sentinel.exe demo
+```
+
+If you use the existing workspace environment, substitute `.venv-win` for `.venv-alpha`. From the **repository root**, the wheel is under `.\python\dist\`. From **inside `python`**, it is under `.\dist\`.
+
+After activating the chosen environment, the shorter commands work.
+
+```powershell
+.\.venv-alpha\Scripts\Activate.ps1
+sentinel --version
+sentinel doctor
+sentinel scenarios
+sentinel demo
+sentinel demo --scenario diag-degraded --summary 'API requests are slow'
+sentinel demo --format json > report.json
+```
+
+If PowerShell execution policy prevents activation, continue using the full `Scripts\sentinel.exe` path.
+
+### Linux and macOS
+
+Download the matching wheel from the package workflow artifacts, create a virtual environment, and install it by its downloaded filename.
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-pytest
-ruff check .
-ruff format --check .
+python3 -m venv .venv-alpha
+. .venv-alpha/bin/activate
+python -m pip install '/path/to/downloaded-wheel.whl[sqlite]'
+sentinel doctor
+sentinel demo
 ```
 
-On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. The default graph needs no provider key.
+The filename above is a placeholder for the platform wheel. Windows and Linux packaging checks have passed. macOS validation status is tracked in the release guide.
 
-For the optional OpenAI classifier, install `pip install -e '.[llm,dev]'` from `python/`, then set `OPENAI_API_KEY` and `SENTINEL_OPENAI_MODEL` in the process environment. Choose a model that supports structured output. The adapter is created only when you call `create_openai_classifier()`; the default graph still uses the deterministic baseline. `.env.example` shows placeholders, but Python does not load `.env` automatically. No real model call is made by the test suite.
+### Approve or reject a demo recovery
 
-To explicitly use the model path, build with `build_graph(create_openai_classifier())` and invoke it with `{"configurable": {"thread_id": "inc-1", "classification_mode": "llm"}}`. This invocation sends the incident summary to the configured provider. Without `classification_mode`, the graph uses the local deterministic path.
-
-For optional historical context, install `python -m pip install -e '.[retrieval,dev]'` from `python/`. The first construction of `HistoricalIncidentRetriever()` loads the sentence-transformer model and may download it into the local model cache; later runs use the cached model. To check the real model without an API key:
-
-```python
-from retrieval.retriever import HistoricalIncidentRetriever
-
-matches = HistoricalIncidentRetriever().retrieve(
-    "scheduled report exports remain queued",
-    top_k=3,
-)
-for match in matches:
-    print(match["id"], match["score"], match["historical_incident"]["summary"])
+```sh
+sentinel demo --remediate
 ```
 
-Review whether the returned synthetic cases are relevant. This is a manual smoke check, not a ranking-quality measurement. The test suite uses fake embeddings and does not download model weights.
+Review the proposal in an interactive terminal, then type `approve` or `reject`. Sentinel records the local OS account as the operator. Approval applies the single allowed mock action and triggers a separate health read. Rejection ends the workflow without dispatching the action.
 
-The [Phase 3 retrieval review](python/evaluation/PHASE3_REVIEW.md) records a 21-query local-model run, its one miss, and its limits.
+Each demo owns a temporary mock process, state directory, credential, and allocated loopback port. Its state is cleaned up when the demo exits. Use the persistent workflow below when a run must survive process restart.
 
-To pass past cases to the optional model route, install both extras with `python -m pip install -e '.[llm,retrieval,dev]'` and inject both components:
+The text report shows each current observation with its evidence ID, source, and timestamp, followed by the diagnosis method, supporting citations or policy limitation, and unresolved questions. `--format json` exports the structured report. An inconclusive result can reflect missing observations or evidence outside the alpha's supported diagnosis rule.
+
+[Alpha release guide](docs/ALPHA_RELEASE.md)
+
+## Features and scenarios
+
+### What you can use today
+
+| Your goal | Available today | Practical limit |
+| --- | --- | --- |
+| Try Sentinel on your laptop | Install the wheel and run `sentinel demo` | The observations come from one selected embedded fixture. |
+| Classify an alert from your own project | Pass the incident summary into the Python graph | The baseline has fixed phrase coverage and can return `unknown`. |
+| Analyze exported observations from your project | Export three local JSON snapshots and run `sentinel analyze` | Uses current narrow severity and diagnosis policies. No live connector. |
+| Check one live API response | Run `sentinel probe --url https://your-service.example.com/health` | Reports status and elapsed time; one response does not establish a cause or severity. |
+| Diagnose an incident in your running application | Requires your diagnostic adapter or local facade | The shipped live HTTP client uses the mock service contract. Broader causes need diagnosis-policy work. |
+| Rehearse human approval and recovery | Run the database-login demo and approve or reject | The single permitted action changes the simulated health overlay. |
+| Recover a saved exercise after a crash | Use the durable SQLite workflow and original Go ledger | Preserve both stores and the same account and credential. |
+| Ask an LLM to interpret evidence | Install the provider extra and configure the Python API | Model output still passes citation and diagnosis policy. |
+| Search similar past incidents | Install the retrieval extra and construct the retriever | The bundled history is synthetic. Similarity alone cannot establish a current cause. |
+| Monitor a repository or cloud environment automatically | Future integration work | Application discovery, alert ingestion, and production connectors need implementation. |
+| Remediate arbitrary services | Future action integrations | Each action needs approval, authorization, idempotency, and verification contracts. |
+
+| Capability | Current behavior |
+| --- | --- |
+| Incident intake | Validated incident ID, service, and report summary |
+| Classification | Deterministic symptom extraction and conservative severity policy |
+| Diagnostics | Health, metrics, and logs through validated local HTTP or MCP reads |
+| Investigation loop | Fixed read sequence, transient retry, and bounded rounds and attempts |
+| Diagnosis | Supported database-login failure or an explicit inconclusive result |
+| Human approval | Proposal-bound decision before an action node can execute |
+| Recovery | Stable action IDs, durable receipts, lost-response reconciliation |
+| Verification | Separate post-action observation checked against receipt and earlier health |
+| Storage | In-memory runs or opt-in SQLite checkpoints and Go bbolt ledger |
+| Audit | Correlated workflow events and structured Go service events |
+| Optional GenAI | Structured model classification and diagnosis through injected providers |
+| Optional retrieval | Similarity search across a separate synthetic incident history |
+
+`sentinel scenarios` lists the embedded observations.
+
+| Scenario | Service | Exercise |
+| --- | --- | --- |
+| `diag-healthy` | `api` | Healthy diagnostic observations |
+| `diag-degraded` | `api` | Degradation with insufficient evidence for the supported cause |
+| `diag-missing` | `worker` | Missing observations and empty diagnostic data |
+| `diag-unhealthy` | `worker` | Unhealthy worker symptoms |
+| `diag-db-auth` | `api` | Supported database-login failure and eligible mock recovery |
+| `diag-db-auth-alt` | `api` | Alternate authentication wording that exposes a diagnosis-policy limitation |
+
+The fixture observations, phrase-based baseline, narrow diagnosis rule, and remediation allowlist are fixed behavior in this alpha. Runtime credentials, OS identity, action and thread IDs, and demo ports are generated or configured. The model's recommendation cannot grant approval.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    User[Operator or Python caller] --> CLI[CLI and Python API]
+    CLI --> Graph[LangGraph workflow]
+    Graph <--> State[In-memory or SQLite checkpoints]
+    Graph --> Policy[Validation and deterministic policy]
+    Graph -. optional .-> LLM[Structured model adapter]
+    Graph -. optional .-> History[Local embedding retrieval]
+    Graph --> HTTP[Diagnostic HTTP client]
+    Graph --> MCP[MCP client and stdio server]
+    MCP --> HTTP
+    HTTP --> Go[Loopback Go mock service]
+    Graph --> Approval[Checkpointed human approval]
+    Approval --> Action[Authenticated action client]
+    Action --> Go
+    Go <--> Ledger[bbolt receipts and simulated overlay]
+    Go --> Verify[Fresh incident health]
+    Verify --> Graph
+    Graph --> Report[Terminal report and audit events]
+```
+
+### Investigation and approval flow
+
+```mermaid
+flowchart TD
+    Intake[Receive and validate incident] --> Retrieval[Optional historical context]
+    Retrieval --> Classify[Baseline and optional model classification]
+    Classify --> Severity[Severity policy]
+    Severity --> Route{Investigation enabled?}
+    Route -->|No| End[Classification result]
+    Route -->|Yes| Plan[Plan next diagnostic read]
+    Plan --> Read[Health, metrics or logs]
+    Read --> Evaluate[Validate and retain current evidence]
+    Evaluate --> Continue{Checks or retry budget remain?}
+    Continue -->|Yes| Plan
+    Continue -->|No| Diagnose[Deterministic or validated model diagnosis]
+    Diagnose --> Proposal{Eligible proposal and review mode?}
+    Proposal -->|No| Finish[Result or terminal report]
+    Proposal -->|Yes| Pause[Save proposal and pause]
+    Pause --> Decision{Human decision}
+    Decision -->|Reject| Finish
+    Decision -->|Approve| Mode{Saved execution mode}
+    Mode -->|Approval only| Finish
+    Mode -->|Simulated execution| Intent[Save decision-bound execution intent]
+    Intent --> Reconcile[Read original ledger receipt]
+    Reconcile --> Execute[Reuse receipt or dispatch allowed action]
+    Execute --> Verify[Fresh health verification]
+    Verify --> Finish
+```
+
+The graph is a state machine with explicit conditional transitions. The diagnostic plan reads health, metrics, then logs. Defaults allow at most three rounds and six client attempts, with at most two attempts per read. Only transient read failures qualify for retry. Failures carry fixed categories, and empty observations stay separate from healthy observations.
+
+Current evidence includes incident and service identity, stable evidence IDs, source references, and observation times. Historical matches and provider failures are stored separately. A supported diagnosis must cite valid current evidence and satisfy the diagnosis policy.
+
+Severity comes from report-grounded policy. A supported mechanism can coexist with `unknown` severity when the reported impact is insufficient.
+
+### Storage and consistency
+
+SQLite checkpoints hold the graph state, workflow version, owner, saved mode, proposal, and decision. A separate SQLite transaction serializes CLI resumes and rechecks the current checkpoint before advancement.
+
+Before a durable action, the workflow records a stable action ID, decision ID, and ledger identity. The Go service commits one bbolt record that can reconstruct its receipt, consumed approval, and simulated health overlay. Identical replay returns the original receipt. Conflicting action content or approval reuse is rejected.
+
+A fresh or replaced ledger has a different identity. When continuity cannot be established, execution remains unknown. Verification checks a fresh health response against the original receipt and pre-action observation.
+
+[Architecture reference](docs/ARCHITECTURE.md)
+
+## Why Go and Python
+
+| Component | Responsibility and reason |
+| --- | --- |
+| Go HTTP service | Provides a compiled, local simulator with explicit request validation, concurrent receipt handling, and transactional bbolt storage |
+| Python workflow | Connects typed state, conditional graph transitions, model adapters, retrieval, and the CLI |
+| Pydantic and typed schemas | Validate external observations, model output, decisions, and cross-record references |
+| LangGraph | Makes pauses, checkpoints, resume, bounded loops, and terminal routes explicit |
+| SQLite | Stores local workflow state across Python restarts |
+| bbolt | Commits and recovers the Go service's synthetic action records |
+| MCP | Exposes the same diagnostic reads through a local stdio tool interface |
+| Native wheel build | Bundles a Go executable with Python code so end users can run the demo without compiling Go |
+
+This project exercises SRE incident reasoning, distributed-systems failure handling, API contracts, authorization boundaries, retrieval evaluation, and GenAI output validation. The Python workflow and Go service can fail independently, which makes lost responses and restart recovery testable.
+
+### Go service interface
+
+| Method and route | Purpose | Access |
+| --- | --- | --- |
+| `GET /health` | Mock process availability | Loopback |
+| `GET /incidents/{id}/health` | Incident observations used for investigation and verification | Loopback |
+| `GET /incidents/{id}/metrics` | Fixed numeric observations | Loopback |
+| `GET /incidents/{id}/logs` | Bounded log observations | Loopback |
+| `POST /incidents/diag-db-auth/remediations` | Apply the one allowed synthetic action | Workflow credential and matching approval record |
+| `GET /incidents/{id}/remediations/{action_id}` | Reconcile a receipt without repeating its action | Workflow credential |
+
+Process availability and incident recovery are separate checks. Verification uses the incident health route and requires a matching restored check with an appropriate timestamp.
+
+## GenAI and historical retrieval
+
+### Model classification and diagnosis
+
+The default demo uses deterministic classification and diagnosis. Optional model classification requests structured severity and symptom interpretation. Severity policy validates the result against the report. Optional model diagnosis receives current observations and separately labeled history, then returns structured hypotheses and citations.
+
+The workflow owns output validation, bounded repair and retries, and fallback. Its narrow diagnosis policy still applies to model output. Unsupported output can result in an inconclusive diagnosis. Provider usage and failure fields are tracked separately from the final result.
+
+From `python/`, install the provider extra into the environment you use for scripts.
+
+```powershell
+python -m pip install -e '.[llm]'
+$env:OPENAI_API_KEY = '<your provider key>'
+$env:SENTINEL_OPENAI_MODEL = '<a supported structured-output model>'
+```
+
+Create both adapters explicitly through the Python API.
 
 ```python
-from retrieval.retriever import HistoricalIncidentRetriever
+from uuid import uuid4
 from sentinel.graph import build_graph
 from sentinel.openai_classifier import create_openai_classifier
-
-graph = build_graph(
-    create_openai_classifier(),
-    retriever=HistoricalIncidentRetriever(),
-)
-state = graph.invoke(
-    {"incident": {"id": "inc-2", "service": "report-export",
-                  "summary": "Scheduled report exports are delayed"}},
-    {"configurable": {"thread_id": "inc-2", "classification_mode": "llm",
-                      "retrieval_mode": "history"}},
-)
-```
-
-`retrieval_mode` defaults to `off`. Retrieved records appear in `historical_matches`; a retrieval failure records `retrieval_failure_reason` and classification continues without history. Past cases are labeled as context in the model input and cannot set final severity or prove the current cause.
-
-Try the graph:
-
-```python
-from sentinel.graph import build_graph
-
-graph = build_graph()
-state = graph.invoke(
-    {"incident": {"id": "inc-1", "service": "api", "summary": "5xx spike"}},
-    {"configurable": {"thread_id": "inc-1"}},
-)
-print(state)
-```
-
-An in-memory checkpoint lasts only while the graph process lives. Use a distinct `thread_id` per investigation.
-
-## Go service
-
-From `services/mock-service/`, run `make run` then `curl http://127.0.0.1:8080/health` for process health or `curl http://127.0.0.1:8080/incidents/diag-degraded/metrics` for a fixed synthetic incident snapshot. Run `make test` for Go contract tests. The service binds to loopback by default.
-
-With the Go service running, the standalone Python client can read one fixed diagnostic route at a time:
-
-```python
+from sentinel.openai_diagnoser import create_openai_diagnoser
 from sentinel.tools.diagnostics import HTTPDiagnosticClient
 
-with HTTPDiagnosticClient() as client:
-    health = client.read("health", "diag-degraded", "api")
-    metrics = client.read("metrics", "diag-degraded", "api")
-    logs = client.read("logs", "diag-degraded", "api", limit=20)
+with HTTPDiagnosticClient() as diagnostics:
+    graph = build_graph(
+        create_openai_classifier(),
+        diagnostic_client=diagnostics,
+        diagnosis_model=create_openai_diagnoser(),
+    )
+    result = graph.invoke(
+        {"incident": {"id": "diag-db-auth", "service": "api",
+                      "summary": "Investigate synthetic API database login rejection"}},
+        {"configurable": {"thread_id": str(uuid4()),
+                          "classification_mode": "llm",
+                          "investigation_mode": "simulated",
+                          "diagnosis_mode": "llm"}},
+    )
+print(result["diagnosis"])
 ```
 
-The client uses the local `SENTINEL_MOCK_SERVICE_URL` setting, rejects non-loopback origins, and validates each response. It reports fixed failure categories through `DiagnosticReadError.category`. The graph retries only timeouts and temporary unavailability, at most twice per read, within a three-round and six-call budget.
+This example requires a running mock service. Model mode sends report and evidence content to the configured provider. Set process environment variables explicitly. The main application does not automatically load `.env`.
 
-### Run a simulated investigation
+### Retrieval
 
-In one terminal, start the local Go fixture service:
+The history corpus contains 101 fictional resolved incidents with synthetic provenance. The optional sentence-transformer adapter embeds history and queries, then an in-memory retriever ranks matches by cosine similarity. The default embedding model is `sentence-transformers/all-MiniLM-L6-v2`. Its first use can download model weights.
 
 ```powershell
-cd services/mock-service
-go run ./cmd/server
+python -m pip install -e '.[retrieval]'
 ```
 
-In a second terminal, install the Python package and run the read-only CLI:
+```python
+from retrieval.retriever import HistoricalIncidentRetriever
 
-```powershell
-cd python
-python -m pip install -e .
-python -m sentinel.cli --id diag-degraded --service api --summary "API requests are slow for several users"
+retriever = HistoricalIncidentRetriever()
+matches = retriever.retrieve("Scheduled exports are delayed", top_k=3)
+print(matches)
 ```
 
-The default CLI prints final policy severity, current-incident evidence with stable source references, diagnostic failures, the number of actual HTTP attempts, total diagnostic latency, a stop reason, and a structured diagnosis. `diag-db-auth` for `api` demonstrates a `supported` database login rejection with health and log citations; the other original fixtures remain `inconclusive`. The rule identifies the observed failure mechanism, while why the login was rejected remains unresolved. `unknown` severity is possible even when diagnostics show degradation because severity policy uses the reported incident facts, not the diagnostic fixture. The available fixture IDs are `diag-healthy`, `diag-degraded`, `diag-db-auth`, and the separate Phase 5 challenge `diag-db-auth-alt` for `api`, and `diag-missing` and `diag-unhealthy` for `worker`. Each CLI run uses a fresh in-memory checkpoint thread. This default command changes no service state.
+To add historical context to a graph, inject `retriever=retriever` into `build_graph` and set `retrieval_mode="history"` in the configurable run settings. History can guide questions. Current-evidence validation determines supported findings. Persistent vector storage is deferred until evaluation justifies it.
 
-### Use read-only MCP diagnostics
+[Model classification review](python/evaluation/PHASE2_REVIEW.md) ? [Retrieval review](python/evaluation/PHASE3_REVIEW.md) ? [Diagnosis evaluation](python/evaluation/PHASE5_REVIEW.md)
 
-With the mock service running, install the MCP extra and opt in to the local stdio adapter. It supports the same health, metrics, and logs reads and uses the same investigation limits as the HTTP adapter.
+## Use Sentinel with another project
 
-```powershell
-python -m pip install -e '.[mcp]'
-python -m sentinel.cli --diagnostics-mcp --id diag-db-auth --service api --summary 'Investigate synthetic login rejection'
+You can import the library into another Python project and classify your own incident summaries now.
+
+```python
+from uuid import uuid4
+from sentinel.graph import build_graph
+
+result = build_graph().invoke(
+    {"incident": {"id": "checkout-incident-1", "service": "checkout-api",
+                  "summary": "Checkout requests are timing out for some users"}},
+    {"configurable": {"thread_id": str(uuid4())}},
+)
+print(result["final_severity"])
 ```
 
-An MCP host can start `python -m sentinel.tools.diagnostic_mcp --origin http://127.0.0.1:8080` over stdio. The server exposes `incident_health`, `incident_metrics`, and `incident_logs`. [MCP Python SDK](https://py.sdk.modelcontextprotocol.io/v2/)
+The baseline has limited phrase coverage and may return `unknown`. This example classifies the supplied report. Live observation collection requires an integration.
 
-### Review a local synthetic action
+| Desired use in your project | Work involved |
+| --- | --- |
+| Classify incident reports | Import the graph and supply report facts. Optional model mode needs a configured provider. |
+| Rehearse an existing scenario | Run a demo fixture with a report summary relevant to your exercise. Observations remain the selected synthetic fixture. |
+| Investigate exported application health, metrics, and logs | Export three JSON files and run `sentinel analyze`; see the [snapshot adapter guide](docs/PROJECT_SNAPSHOT_ADAPTER.md). |
+| Investigate live application health, metrics, and logs | Implement a `DiagnosticClient` adapter or a local HTTP facade that returns the required observation contracts. |
+| Add custom simulation scenarios | Extend Go fixtures and validate their matching incident and service IDs. The alpha ships the six listed fixtures. |
+| Recognize additional causes | Add evidence-grounding policy and evaluation cases for each supported mechanism. The existing diagnosis policy is narrow. |
+| Execute actions against another service | Design an explicit action contract, approval binding, idempotency, credentials, and verification policy, with failure and recovery tests. |
 
-Configure a local workflow credential before running an action review. With the Go service running, start the operator flow in an **interactive terminal**:
+The shipped snapshot adapter uses the same graph and validates the exported observations. From the `python` directory, run `sentinel analyze --snapshot-dir C:\path\to\snapshots --id diag-my-api --service my-api --summary "API requests are slow"`. See the [snapshot format and example](docs/PROJECT_SNAPSHOT_ADAPTER.md). This command performs only diagnostic reads.
 
-```powershell
-cd python
-python -m sentinel.cli --id diag-db-auth --service api --summary "Investigate synthetic API database login rejection" --simulated-remediation
+For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
+
+A live diagnostic adapter implements this existing interface.
+
+```python
+class ProjectDiagnostics:
+    def read(self, kind, incident_id, service, *, limit=None):
+        # Read your project's local test environment here and return its
+        # observations in Sentinel's health, metrics, or logs schema.
+        raise NotImplementedError("Implement the project observation mapping")
 ```
 
-The CLI shows the complete proposal, then collects a typed `approve` or `reject` from the current OS account. Only an approved local synthetic database-login restoration can change the mock service. Keep the process open through the decision for this in-memory mode. [Acceptance review](python/evaluation/PHASE6_REVIEW.md)
+Inject it with `build_graph(diagnostic_client=ProjectDiagnostics())` and enable `investigation_mode="simulated"`. That setting selects the existing investigation loop. Implementing the observation mapping is required before using this sketch. Current investigation validation expects synthetic `diag-...` incident IDs. A local facade must expose the same bounded fields and identity binding as the mock.
 
-### Configure local workflow authorization
+The built-in HTTP client accepts literal loopback IP origins with an explicit port. An arbitrary application URL, repository path, Prometheus endpoint, or cloud account is insufficient to connect a project. Application instrumentation, observability connectors, incident ingestion, and broader diagnosis policies are future work.
 
-From an environment with Sentinel installed, provision an account-private directory. The command prints the credential file path. Use that path for `SENTINEL_WORKFLOW_TOKEN_FILE` in both the Go service and Python terminals. The service keeps diagnostics available on loopback when started without a credential.
+[Diagnostic interface and validators](python/src/sentinel/tools/diagnostics.py) ? [Go fixture contracts](services/mock-service/README.md)
+
+## Persistent reviews and recovery
+
+These steps use a source checkout and an environment with the `sqlite` extra installed. All terminal paths below start from the repository root.
+
+<a id="configure-local-workflow-authorization"></a>
+
+### Provision local state
 
 ```powershell
 $sentinelState = Join-Path $env:LOCALAPPDATA 'Sentinel'
-python -m sentinel.local_auth $sentinelState
+sentinel init --state-dir $sentinelState
 $env:SENTINEL_WORKFLOW_TOKEN_FILE = Join-Path $sentinelState 'workflow.token'
-```
-
-For durable execution, set `SENTINEL_MOCK_LEDGER_PATH` in the Go terminal to a `.bolt` file in that directory before starting the service. In Python, combine `--checkpoint-db` with `--simulated-remediation` when **starting** the run. Use `--inspect-thread` or the interactive `--resume-thread` with the same database and thread ID. The saved mode determines whether approval can execute. After interruption of an approved action, resume against the original ledger to reconcile the same action ID.
-
-### Resume an approval-only review with SQLite
-
-Start the local mock service as above. From `python/`, install the `sqlite` extra and start a review in the account-private directory. The first command exits after printing the proposal and `thread_id`.
-
-```powershell
-python -m pip install -e '.[sqlite]'
 $sentinelDb = Join-Path $sentinelState 'sentinel.sqlite3'
-python -m sentinel.cli --checkpoint-db $sentinelDb --id diag-db-auth --service api --summary 'Investigate synthetic API database login rejection'
 ```
 
-In a new terminal, use the same database path and the printed thread ID. The resume command displays the saved proposal and prompts the owning OS account for its decision. Both decisions are recorded in approval-only mode with zero mock actions.
+The directory is private to the local account. Credentials stay outside graph state and audit output. Each new terminal needs its environment variables set again.
+
+### Start the durable Go service
+
+In a dedicated terminal, set the same credential file and state directory before starting Go.
 
 ```powershell
-python -m sentinel.cli --checkpoint-db $sentinelDb --inspect-thread '<thread-id>'
-python -m sentinel.cli --checkpoint-db $sentinelDb --resume-thread '<thread-id>'
+$sentinelState = Join-Path $env:LOCALAPPDATA 'Sentinel'
+$env:SENTINEL_WORKFLOW_TOKEN_FILE = Join-Path $sentinelState 'workflow.token'
+$env:SENTINEL_MOCK_LEDGER_PATH = Join-Path $sentinelState 'actions.bolt'
+$env:SENTINEL_MOCK_SERVICE_PORT = '8081'
+Set-Location services/mock-service
+go run ./cmd/server
 ```
 
-Inspect the thread again to read the final report. Keep the checkpoint database and its SQLite sidecar files together in the private directory.
+In the Python terminal, select that service and start a saved review.
 
-### Audit and retain local reviews
+```powershell
+$env:SENTINEL_MOCK_SERVICE_URL = 'http://127.0.0.1:8081'
+sentinel investigate --checkpoint-db $sentinelDb --id diag-db-auth --service api --summary 'Investigate synthetic login rejection'
+```
 
-Set `SENTINEL_AUDIT_LOG` to a `.jsonl` file in the private state directory to collect workflow events. The Go service writes structured action and receipt events to stderr. Use the thread ID to follow a workflow and the action ID to match its Go events. The audit fields contain identifiers, outcomes, failure categories, elapsed times, and diagnostic call counts.
+<a id="resume-an-approval-only-review-with-sqlite"></a>
+
+The command prints a proposal and thread ID, then exits. This invocation saves an approval-only review. Start with the additional `--simulated-remediation` flag to permit the allowed mock action after a later human approval. The saved mode is restored on resume.
+
+```powershell
+sentinel investigate --checkpoint-db $sentinelDb --inspect-thread '<thread-id>'
+sentinel investigate --checkpoint-db $sentinelDb --resume-thread '<thread-id>'
+```
+
+Inspection can display saved state. Resume requires an interactive terminal and the owning OS account. The earlier module invocation `python -m sentinel.cli` accepts the same investigation flags.
+
+<a id="recover-or-roll-back-a-local-workflow"></a>
+
+### Recovery and terminal outcomes
+
+Reopen the original Go ledger and the same SQLite database when recovering an interrupted execution. Resume the same thread so the workflow reconciles the original action ID and receipt. Preserve both stores and their sidecars during recovery or rollback.
+
+| Outcome | Meaning |
+| --- | --- |
+| `no_action` | No eligible action was selected or the review could not record a valid decision |
+| `proposal_ready` | An inspection-only proposal is available |
+| `rejected` | The operator rejected the proposal |
+| `approved` | An approval-only review recorded approval without execution |
+| `execution_failed` | The action was rejected or failed definitively |
+| `execution_unknown` | The workflow could not establish the action outcome |
+| `verification_failed` | A receipt exists and the fresh observation failed recovery checks |
+| `verification_unknown` | A receipt exists and recovery could not be established |
+| `verified` | An applied receipt and fresh healthy observation both passed validation |
+
+For unknown outcomes, inspect the preserved ledger and evidence before considering further remediation. To return to local diagnostic exercises, use `sentinel demo` or start the Go service without a workflow credential. Go mutation and receipt routes require the credential. Diagnostic reads remain available on loopback.
+
+[Phase 6 operator guide](docs/PHASE6_IMPLEMENTATION.md) ? [Phase 7 review](python/evaluation/PHASE7_REVIEW.md)
+
+<a id="use-read-only-mcp-diagnostics"></a>
+
+## MCP diagnostics
+
+MCP exposes the diagnostic contract over a local stdio subprocess. Install the `mcp` extra in your environment and run a mock service before invoking the adapter.
+
+```powershell
+sentinel investigate --diagnostics-mcp --id diag-db-auth --service api --summary 'Investigate synthetic login rejection'
+```
+
+An MCP host can launch `sentinel-mcp --origin http://127.0.0.1:8081`, or `python -m sentinel.tools.diagnostic_mcp --origin http://127.0.0.1:8081`. The three exposed tools are `incident_health`, `incident_metrics`, and `incident_logs`. Logs accept a limit from 1 to 50, defaulting to 20. The graph retains its existing retry and call budgets when using this adapter.
+
+## Configuration
+
+| Setting | Purpose |
+| --- | --- |
+| `SENTINEL_MOCK_SERVICE_URL` | Python diagnostic and action origin, default `http://127.0.0.1:8080` |
+| `SENTINEL_MOCK_SERVICE_PORT` | Go listener port, default `8080`. `0` requests an allocated port. |
+| `SENTINEL_WORKFLOW_TOKEN_FILE` | Private local credential shared by Python and Go workflow routes |
+| `SENTINEL_MOCK_LEDGER_PATH` | Opt-in Go `.bolt` ledger file |
+| `SENTINEL_AUDIT_LOG` | Optional `.jsonl` workflow audit file in private state |
+| `OPENAI_API_KEY` | Credential used only when constructing the optional provider adapters |
+| `SENTINEL_OPENAI_MODEL` | Explicit provider model used for optional model modes |
+
+| Python extra | Capability |
+| --- | --- |
+| `sqlite` | Durable local checkpoints |
+| `mcp` | Local MCP diagnostic server and client |
+| `llm` | Optional LangChain OpenAI adapters |
+| `retrieval` | Local sentence-transformer embeddings |
+| `dev` | Pytest and Ruff |
+
+The wheel's default demo needs the base dependencies. Install additional extras when using their respective workflows.
+
+<a id="audit-and-retain-local-reviews"></a>
+
+## Audit and retention
 
 ```powershell
 $env:SENTINEL_AUDIT_LOG = Join-Path $sentinelState 'workflow.jsonl'
@@ -178,19 +449,68 @@ python -m sentinel.retention $sentinelDb
 python -m sentinel.retention $sentinelDb --apply
 ```
 
-The first retention command previews completed checkpoints older than 30 days. `--apply` deletes those checkpoints. Retire a pending proposal by opening the same thread and choosing `reject`. Leave unresolved executions and verification results available for review. Keep the active mock ledger and its deduplication records for the lifetime of the installation and any restorable checkpoint backups. Rotate audit files after their writers stop and remove inactive files after 30 days. Apply the same access protections and retention window to checkpoint and audit backups.
+The first command previews completed checkpoints older than 30 days. `--apply` deletes eligible checkpoints. Pending approvals and unresolved executions or verification results are retained. Retire a pending proposal by opening its thread and choosing `reject`.
 
-### Recover or roll back a local workflow
+Workflow audit fields contain identifiers, outcomes, failure categories, elapsed times, and diagnostic call counts. Go service events go to stderr. Correlate workflow events by thread ID and action events across Python and Go by action ID.
 
-Use `--inspect-thread` first to see the pending proposal, saved decision or receipt, or terminal report. Reopen the original Go ledger and use the same account, credential, checkpoint database, and thread ID with `--resume-thread`. A pending proposal requires an interactive decision. An interrupted approved action reconciles its original action ID before dispatch or verification. A terminal `execution_unknown` or `verification_unknown` report needs review of the preserved receipt and health evidence before any new remediation is considered.
+Keep the current mock ledger and its deduplication records for the lifetime of the installation and its restorable checkpoint backups. Rotate audit files after writers stop, remove inactive files after 30 days, and protect backups with the same account permissions. Preserve current SQLite and bbolt records when rolling back code.
 
-Preserve the SQLite database, its sidecars, and the current Go ledger when stopping a run or rolling back. Restart the mock service without `SENTINEL_WORKFLOW_TOKEN_FILE` to disable receipt and mutation routes and use the default CLI for read-only investigations. Keep backup files account-private. Restore mutation capability only with the current ledger and matching credential. An older ledger copy may be inspected offline alongside its checkpoint backup.
+## Development and tests
 
-Python callers can also inject `HTTPDiagnosticClient()` into `build_graph(diagnostic_client=client)` and invoke with `{"configurable": {"thread_id": "unique-id", "investigation_mode": "simulated"}}`. Omitting `investigation_mode` keeps the classification-only route. The diagnostic client is the only network component in this route, and it accepts loopback HTTP origins only.
+From `python/`, create and activate a development environment, then install the extras needed for the relevant tests.
 
-For explicit model diagnosis, inject `create_openai_diagnoser()` as `diagnosis_model=` and set `diagnosis_mode="llm"` alongside `investigation_mode="simulated"`. The model can receive synthetic current evidence and labeled past context; the workflow validates citations and accepts only a narrow policy-confirmed supported mechanism. A model failure yields an `inconclusive` fallback. This route sends synthetic incident data to the configured provider. See the [Phase 5 implementation guide](docs/PHASE5_IMPLEMENTATION.md) for the complete code example, safety rules, evaluation commands, and limits.
+```sh
+python -m pip install -e '.[dev,sqlite,mcp]'
+python -m pytest -q tests --basetemp=.pytest_cache/local-tests
+ruff check src tests retrieval evaluation hatch_build.py
+ruff format --check src tests retrieval evaluation hatch_build.py
+```
 
-Copy `.env.example` to `.env` only when you need local overrides. Python reads `SENTINEL_MOCK_SERVICE_URL` from the process environment; this foundation does not load `.env` automatically.
+Create `.pytest_cache` first on a clean checkout if using the nested base-temp path. From `services/mock-service/`, run the Go contract and concurrency checks.
 
-See the [current status and file checklist](docs/STATUS.md), [LangGraph implementation phases](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), and [Phase 5 implementation guide](docs/PHASE5_IMPLEMENTATION.md). Evaluation reviews are under `python/evaluation/`.
+```sh
+go test -count=1 ./...
+go test -race -count=1 ./...
+```
 
+The race detector requires a supported C toolchain. Tests cover graph transitions, model repair and fallback, diagnostic budgets, stale approvals, conflicting resume, independent Python and Go restarts, lost responses, ledger replacement, verification failures, MCP subprocess behavior, installed-package demos, and retention boundaries. Automated approval paths use test fixtures. Human-operated acceptance traces are recorded separately.
+
+Build the source archive and native wheel from `python/`.
+
+```sh
+python -m pip install build twine
+python -m build
+python -m twine check dist/*
+```
+
+The packaging workflow installs each built wheel outside the checkout and checks the bundled executable and data.
+
+### Repository map
+
+| Location | Responsibility |
+| --- | --- |
+| `python/src/sentinel/app.py` | Installed CLI, setup, scenarios, and isolated demo |
+| `python/src/sentinel/cli.py` | Investigation, review, inspect, and resume commands |
+| `python/src/sentinel/graph.py` | Workflow topology, routing, budgets, and saver injection |
+| `python/src/sentinel/schemas.py` | Typed state and record validation |
+| `python/src/sentinel/nodes/` | Classification, evidence, diagnosis, approval, execution, verification, reports |
+| `python/src/sentinel/tools/` | Diagnostic HTTP and MCP adapters and action client |
+| `python/src/sentinel/local_auth.py` | Local identity, private storage, and credentials |
+| `python/retrieval/` and `python/history/` | Embeddings, retrieval, and synthetic history source data |
+| `python/evaluation/` | Fixed datasets, evaluators, comparison results, and acceptance reviews |
+| `services/mock-service/` | Go HTTP simulator, embedded observations, and action ledger |
+| `.github/workflows/package.yml` | Native packaging, installation checks, and publication |
+
+## Evaluation and release status
+
+The package revision passed 327 local Python tests. The Windows and Linux package jobs passed native builds, clean installation and demo checks, Python contracts, and Go race tests. Cross-platform build and publication details are tracked in the alpha guide.
+
+The model comparisons use small synthetic datasets. All diagnosis comparison arms missed the alternate supported authentication challenge. Model diagnosis remains optional, and broader diagnosis quality needs further evaluation. Phase 6's human-operated local approval is accepted. Phase 7's durable human approval and lost-response walkthrough remains a separate acceptance item.
+
+Production observability connectors, automatic application discovery, shared operators, scenario import tooling, and additional diagnosis and action coverage are future work. Each action integration needs its own approval, recovery, and verification contract.
+
+[Release and installation guide](docs/ALPHA_RELEASE.md) ? [Current status](docs/STATUS.md) ? [Roadmap](docs/ROADMAP.md) ? [Engineering decisions](docs/DECISIONS.md) ? [Contributor guide](AGENTS.md)
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -76,3 +76,13 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases
 - **Tasks:** replace process-local checkpoints after workflow behavior is stable; add correlation IDs, telemetry, access control, retention rules, and restart/resume tests. Expose diagnostics through an MCP server/client after direct tool contracts work.
 - **Tests / done:** interrupted runs survive restart; authorization and recovery tests pass; MCP contract and end-to-end simulated incident tests pass.
 - **Dependencies:** persistent checkpoint backend and MCP SDK only when required. Add PostgreSQL with pgvector only if retrieval evaluation justifies persistent vector storage. **Out of scope:** unreviewed production deployment.
+
+## Public alpha packaging
+
+The demo text report includes observations, source references, timestamps, and a decision explanation so users can inspect both evidence and diagnosis-policy coverage.
+
+The first next-phase slice adds a read-only snapshot directory adapter and `sentinel analyze` for exported project data. The existing graph and narrow severity/diagnosis policies apply. Metric calculations, freshness checks, service objectives, broader diagnosis rules, and live adapters remain planned in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md). [Snapshot format](PROJECT_SNAPSHOT_ADAPTER.md)
+
+A direct `sentinel probe` command now measures one explicitly supplied API GET response and reports status and elapsed time. It never infers a cause or severity from that one request. [Probe guide](PROJECT_SNAPSHOT_ADAPTER.md)
+
+Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)

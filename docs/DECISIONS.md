@@ -48,6 +48,13 @@
 
 ## Phase 7 decisions and proposals
 
+- **Exported project snapshot adapter:** use three bounded local JSON files as the first read-only external project input. Reuse the validated diagnostic contract and graph budget, record file source references, and expose only an analysis command. Keep the existing `diag-` incident namespace and the current narrow severity and diagnosis policies until those policies are separately evaluated. [Adapter guide](PROJECT_SNAPSHOT_ADAPTER.md)
+- **Direct API probe:** allow one explicit HTTPS or loopback HTTP GET to measure response status and elapsed time without reading the body or following redirects. Hide URL query values in output. Keep this observation separate from incident diagnosis because a single response does not establish cause or impact. [Probe guide](PROJECT_SNAPSHOT_ADAPTER.md)
+
+- Show observed evidence and the diagnosis-policy boundary in the installed demo's text output. Explanations use validated observations, cited hypotheses, and recorded diagnosis source. Inconclusive results expose the alpha's narrow rule coverage. [Demo output](../README.md#install-and-run)
+
+- Package the alpha as native Python wheels with a compiled Go mock service. Users installing a wheel can run local exercises without a Go toolchain. Include the historical corpus as package data and exercise the installed distribution outside the repository. Use the MIT license selected by the project owner. [Alpha release](ALPHA_RELEASE.md)
+
 - The graph accepts an injected checkpointer. Callers that omit it receive a fresh in-memory saver, and the caller that supplies a saver owns its lifetime.
 - The local SQLite CLI stores the OS-account owner and execution mode in versioned metadata. It checks ownership before displaying a thread and requires an interactive terminal for a decision or recovery. Existing approval-only checkpoints can be resumed in account-private storage and keep their original execution mode.
 - Use bbolt for the opt-in Go mock action ledger. Commit one record from which the receipt, consumed approval, and overlay can all be restored. Bind the Python execution intent to the persisted decision, stable action ID, and ledger identity before the POST. Verify health through the same ledger. Require synchronous checkpoint durability for programmatic recovery and fail closed if the saved intent cannot be read back. bbolt 1.3.12 requires Go 1.23. [Module requirements](https://raw.githubusercontent.com/etcd-io/bbolt/v1.3.12/go.mod)

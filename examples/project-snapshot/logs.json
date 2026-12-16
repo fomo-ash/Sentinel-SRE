@@ -1,0 +1,14 @@
+{
+  "incident_id": "diag-my-api",
+  "service": "my-api",
+  "observed_at": "2026-12-16T10:00:00Z",
+  "entries": [
+    {
+      "id": "request-timeout",
+      "timestamp": "2026-12-16T09:59:30Z",
+      "component": "api",
+      "level": "error",
+      "message": "Request exceeded deadline."
+    }
+  ]
+}

@@ -62,7 +62,7 @@ def _private(path: Path, *, directory: bool) -> None:
     actual_owner = win32security.ConvertSidToStringSid(
         descriptor.GetSecurityDescriptorOwner()
     )
-    if actual_owner != owner or dacl is None:
+    if actual_owner not in {owner, "S-1-5-32-544"} or dacl is None:
         raise ValueError("Sentinel state must be private to the current OS account")
     for index in range(dacl.GetAceCount()):
         ace = dacl.GetAce(index)

@@ -6,6 +6,10 @@ from pathlib import Path
 DEFAULT_HISTORY_PATH = (
     Path(__file__).resolve().parents[1] / "history" / "incidents_v1.jsonl"
 )
+if not DEFAULT_HISTORY_PATH.is_file():
+    DEFAULT_HISTORY_PATH = (
+        Path(__file__).resolve().parent / "data" / "incidents_v1.jsonl"
+    )
 TEXT_FIELDS = ("id", "service", "summary", "confirmed_cause", "resolution", "impact")
 PROVENANCE_FIELDS = ("source", "verification")
 

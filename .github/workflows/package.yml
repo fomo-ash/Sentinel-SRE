@@ -1,0 +1,108 @@
+name: Build and publish alpha package
+
+on:
+  push:
+    branches: [main, phase7/checkpointer-injection]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated distributions to PyPI
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/mock-service/go.mod
+          cache-dependency-path: services/mock-service/go.sum
+      - name: Install build and test tools
+        run: python -m pip install build twine 'hatchling>=1.27,<2' pytest ruff
+      - name: Build wheel from source distribution
+        working-directory: python
+        run: python -m build
+      - name: Check distribution metadata
+        run: python -m twine check python/dist/*
+      - name: Install the built wheel
+        shell: python
+        run: |
+          import pathlib
+          import subprocess
+          import sys
+          wheel = next(pathlib.Path('python/dist').glob('*.whl'))
+          subprocess.run([sys.executable, '-m', 'pip', 'install', str(wheel) + '[sqlite,mcp]'], check=True)
+      - name: Exercise the installed package outside the checkout
+        shell: python
+        run: |
+          import json
+          import subprocess
+          import tempfile
+          import os
+          with tempfile.TemporaryDirectory() as folder:
+              env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
+              for command in (['sentinel', '--version'], ['sentinel', 'doctor'], ['sentinel', 'scenarios']):
+                  result = subprocess.run(command, cwd=folder, env=env, text=True, capture_output=True)
+                  print(result.stdout)
+                  if result.returncode:
+                      print('::error::' + result.stderr.replace('%', '%25').replace('\n', '%0A'))
+                      raise SystemExit(result.returncode)
+              result = subprocess.run(['sentinel', 'demo', '--format', 'json'], cwd=folder, env=env, text=True, capture_output=True, check=True)
+              report = json.loads(result.stdout)
+              assert report['diagnosis']['status'] == 'supported'
+              assert report['tool_call_count'] == 3
+              result = subprocess.run(['python', '-c', 'from retrieval.history import load_history; assert len(load_history()) == 101'], cwd=folder, env=env, check=True)
+      - name: Check Python and Go contracts
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          from pathlib import Path
+          Path('python/.pytest_cache').mkdir(exist_ok=True)
+          result = subprocess.run([sys.executable, '-m', 'pytest', '-q', 'python/tests', '--basetemp=python/.pytest_cache/package-ci', '--tb=short'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          print(result.stdout)
+          if result.returncode:
+              summary = result.stdout[-14000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error title=Python test failures::' + summary)
+          raise SystemExit(result.returncode)
+      - name: Check Go contracts
+        working-directory: services/mock-service
+        run: go test -race -count=1 ./...
+      - name: Upload platform wheel
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}
+          path: python/dist/*.whl
+      - name: Upload source distribution
+        if: matrix.os == 'ubuntu-22.04'
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-distribution
+          path: python/dist/*.tar.gz
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1

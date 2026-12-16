@@ -31,11 +31,11 @@ func privateCredentialPath(path string) bool {
 		return false
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || !owner.Equals(user.User.Sid) {
+	if err != nil || (!owner.Equals(user.User.Sid) && owner.String() != "S-1-5-32-544") {
 		return false
 	}
 	acl, _, err := descriptor.DACL()
-	return err == nil && acl != nil && accountOnlyACL(acl, owner.String())
+	return err == nil && acl != nil && accountOnlyACL(acl, user.User.Sid.String())
 }
 
 func accountOnlyACL(acl *windows.ACL, owner string) bool {

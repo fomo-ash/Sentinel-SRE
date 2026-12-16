@@ -34,7 +34,9 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                 "service": service,
                 "kind": evidence_kind,
                 "source_ref": (
-                    f"GET /incidents/{incident_id}/{kind}#{items_key}/{item['id']}"
+                    f"file:{kind}.json#{items_key}/{item['id']}"
+                    if result.get("source_type") == "snapshot"
+                    else f"GET /incidents/{incident_id}/{kind}#{items_key}/{item['id']}"
                 ),
                 "observed_at": observed_at,
                 "observation": observation[:320],
