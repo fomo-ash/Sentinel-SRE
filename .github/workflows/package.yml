@@ -62,7 +62,16 @@ jobs:
               assert report['tool_call_count'] == 3
               result = subprocess.run(['python', '-c', 'from retrieval.history import load_history; assert len(load_history()) == 101'], cwd=folder, env=env, check=True)
       - name: Check Python and Go contracts
-        run: python -m pytest -q python/tests --basetemp=python/.pytest_cache/package-ci
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          result = subprocess.run([sys.executable, '-m', 'pytest', '-q', 'python/tests', '--basetemp=python/.pytest_cache/package-ci', '--tb=short'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          print(result.stdout)
+          if result.returncode:
+              summary = result.stdout[-14000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error title=Python test failures::' + summary)
+          raise SystemExit(result.returncode)
       - name: Check Go contracts
         working-directory: services/mock-service
         run: go test -race -count=1 ./...
