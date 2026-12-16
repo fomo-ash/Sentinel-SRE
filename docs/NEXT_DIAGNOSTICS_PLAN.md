@@ -51,7 +51,7 @@ Completed: local snapshot directory adapter and configured Prometheus/Loki adapt
 
 ### 2. Define evidence quality and metric calculations
 
-Represent every metric with name, numeric value, unit, aggregation, window start/end, sample count when available, source, and observation time. Keep an absent measurement distinct from zero. Mark snapshots stale when their age exceeds a configured maximum. Reject or flag mismatched windows rather than comparing them as if simultaneous.
+The live adapter now records metric name, value, unit, configured window start/end, source sample time, request count, and calculation provenance. It keeps an absent measurement distinct from zero, rejects stale source samples, and rejects misaligned sample times. Static snapshots retain optional time fields so existing fixtures remain valid. Structured aggregation metadata and verification that user-supplied PromQL expressions use equivalent ranges remain future work.
 
 The Prometheus/Loki adapter now computes an error ratio from configured total and failed request count queries. Other adapters should compute an error ratio only when they provide compatible counts:
 
@@ -61,7 +61,7 @@ error_ratio = failed_requests / total_requests
 
 Require `total_requests > 0`; otherwise the ratio is unknown. Define which status codes count as failures in service configuration. For raw latency samples, compute p50/p95 using a documented quantile convention and a minimum sample count. Prefer native histogram/quantile data from the source when raw samples are unavailable, and label it as source-calculated. Never present a metric as Sentinel-calculated when it was supplied by an adapter.
 
-Deliverables: versioned evidence schema, freshness/window validation, unit tests for boundaries and zero denominators, and human-readable calculation provenance.
+Completed: optional metric time/count fields, configurable live freshness and minimum-volume gates, quality notes, boundary and zero-denominator tests, and human-readable calculation provenance. Remaining: versioned aggregation metadata, full source-window validation, and route-level grouping.
 
 ### 3. Add explicit, configurable severity policy
 

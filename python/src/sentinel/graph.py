@@ -52,6 +52,7 @@ def receive_incident(state: InvestigationState) -> dict:
         "diagnostic_result": None,
         "diagnostic_error": None,
         "diagnostic_failures": [],
+        "quality_notes": [],
         "investigation_round": 0,
         "tool_call_count": 0,
         "diagnostic_latency_ms": 0.0,

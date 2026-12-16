@@ -1,4 +1,3 @@
-
 """Read configured Prometheus metrics and Loki logs for one incident."""
 
 import json
@@ -51,6 +50,9 @@ class ObservabilityConfig(BaseModel):
     latency_p95_query: str = Field(min_length=1, max_length=1000)
     logs_query: str = Field(min_length=1, max_length=1000)
     window_minutes: int = Field(ge=1, le=60)
+    max_sample_age_seconds: int = Field(default=60, ge=1, le=3600)
+    max_metric_skew_seconds: int = Field(default=30, ge=0, le=300)
+    minimum_request_count: int = Field(default=30, ge=1, le=1_000_000)
 
     @field_validator("prometheus_url", "loki_url")
     @classmethod
@@ -152,7 +154,7 @@ class ObservabilityClient:
             raise DiagnosticReadError("invalid_response")
         return data
 
-    def _prom_value(self, query: str) -> float | None:
+    def _prom_value(self, query: str) -> tuple[float, datetime] | None:
         data = self._get(
             self.prom, "/api/v1/query", {"query": query, "time": self.now.timestamp()}
         )
@@ -174,12 +176,12 @@ class ObservabilityClient:
         if not math.isfinite(value) or not math.isfinite(observed):
             raise DiagnosticReadError("invalid_response")
         if (
-            not (self.now - timedelta(minutes=self.config.window_minutes)).timestamp()
+            not self.now.timestamp() - self.config.max_sample_age_seconds
             <= observed
             <= self.now.timestamp()
         ):
-            raise DiagnosticReadError("invalid_response")
-        return value
+            raise DiagnosticReadError("stale")
+        return value, datetime.fromtimestamp(observed, UTC)
 
     def read(
         self,
@@ -199,10 +201,17 @@ class ObservabilityClient:
             "source_type": "observability",
         }
         if kind == "health":
-            value = self._prom_value(self.config.health_query)
-            if value is None:
-                data = {**base, "status": "unknown", "checks": []}
+            measurement = self._prom_value(self.config.health_query)
+            if measurement is None:
+                data = {
+                    **base,
+                    "status": "unknown",
+                    "checks": [],
+                    "quality_notes": ["Health query returned no sample."],
+                }
             else:
+                value, sample_time = measurement
+                base["observed_at"] = sample_time.isoformat().replace("+00:00", "Z")
                 status = "healthy" if value >= 1 else "unhealthy"
                 data = {
                     **base,
@@ -216,15 +225,36 @@ class ObservabilityClient:
                     ],
                 }
         elif kind == "metrics":
-            total = self._prom_value(self.config.total_requests_query)
-            failed = self._prom_value(self.config.failed_requests_query)
-            latency = self._prom_value(self.config.latency_p95_query)
+            total_measurement = self._prom_value(self.config.total_requests_query)
+            failed_measurement = self._prom_value(self.config.failed_requests_query)
+            latency_measurement = self._prom_value(self.config.latency_p95_query)
             metrics = []
+            quality_notes = []
             window = f"{self.config.window_minutes}m"
+            start = (
+                (self.now - timedelta(minutes=self.config.window_minutes))
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
+            end = observed_at
+            samples = [
+                item[1]
+                for item in (total_measurement, failed_measurement, latency_measurement)
+                if item is not None
+            ]
+            if (
+                samples
+                and (max(samples) - min(samples)).total_seconds()
+                > self.config.max_metric_skew_seconds
+            ):
+                raise DiagnosticReadError("incompatible_window")
+            total = total_measurement[0] if total_measurement else None
+            failed = failed_measurement[0] if failed_measurement else None
+            latency = latency_measurement[0] if latency_measurement else None
             if total is not None and failed is not None:
                 if total < 0 or failed < 0 or failed > total:
                     raise DiagnosticReadError("invalid_response")
-                if total > 0:
+                if total >= self.config.minimum_request_count:
                     metrics.append(
                         {
                             "id": "http_error_ratio",
@@ -233,9 +263,34 @@ class ObservabilityClient:
                             "unit": "ratio",
                             "window": window,
                             "calculation": f"calculated: {failed:g} / {total:g}",
+                            "sampled_at": total_measurement[1]
+                            .isoformat()
+                            .replace("+00:00", "Z"),
+                            "window_start": start,
+                            "window_end": end,
+                            "request_count": total,
                         }
                     )
-            if latency is not None:
+                else:
+                    quality_notes.append(
+                        f"Request count {total:g} is below the configured minimum "
+                        f"{self.config.minimum_request_count}; error ratio and p95 "
+                        "were withheld."
+                    )
+            elif total is None:
+                quality_notes.append(
+                    "Total request count is unavailable; error ratio and p95 "
+                    "were withheld."
+                )
+            else:
+                quality_notes.append(
+                    "Failed request count is unavailable; error ratio was withheld."
+                )
+            if (
+                latency is not None
+                and total is not None
+                and total >= self.config.minimum_request_count
+            ):
                 if latency < 0:
                     raise DiagnosticReadError("invalid_response")
                 metrics.append(
@@ -246,9 +301,17 @@ class ObservabilityClient:
                         "unit": "seconds",
                         "window": window,
                         "calculation": "source-calculated p95",
+                        "sampled_at": latency_measurement[1]
+                        .isoformat()
+                        .replace("+00:00", "Z"),
+                        "window_start": start,
+                        "window_end": end,
+                        "request_count": total,
                     }
                 )
-            data = {**base, "metrics": metrics}
+            elif latency is None:
+                quality_notes.append("p95 latency query returned no sample.")
+            data = {**base, "metrics": metrics, "quality_notes": quality_notes}
         elif kind == "logs":
             limit = 20 if limit is None else limit
             if not 1 <= limit <= 50:
@@ -286,6 +349,12 @@ class ObservabilityClient:
                         break
                     try:
                         stamp = int(raw[0])
+                        if (
+                            not int(start.timestamp() * 1_000_000_000)
+                            <= stamp
+                            <= int(self.now.timestamp() * 1_000_000_000)
+                        ):
+                            raise DiagnosticReadError("stale")
                         message = str(raw[1])[:256]
                         timestamp = (
                             datetime.fromtimestamp(stamp / 1_000_000_000, UTC)
@@ -309,6 +378,8 @@ class ObservabilityClient:
                         }
                     )
             data = {**base, "entries": entries}
+            if not entries:
+                data["quality_notes"] = ["No logs matched the configured query window."]
         else:
             raise ValueError("kind must be health, metrics, or logs")
         return validate_diagnostic_response(

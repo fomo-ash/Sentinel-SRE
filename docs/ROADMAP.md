@@ -87,4 +87,6 @@ A direct `sentinel probe` command now measures one explicitly supplied API GET r
 
 The next read-only integration adds `sentinel observe` with operator-configured Prometheus and Loki queries. It maps one health vector, request counts, p95 latency, and bounded logs into the existing diagnostic graph, calculating the error ratio from compatible counts and labeling the p95 as source-calculated. The adapter does not broaden the current severity or cause policies. [Setup and limits](OBSERVABILITY_ADAPTER.md)
 
+The evidence-quality phase records source sample and configured window times for live metrics, rejects stale or misaligned samples, withholds ratio and p95 when traffic is below a configurable minimum, and reports explicit quality notes for missing measurements. The mock and snapshot contracts keep their previous optional fields. [Calculation and quality rules](OBSERVABILITY_ADAPTER.md)
+
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)

@@ -321,7 +321,7 @@ The shipped snapshot adapter uses the same graph and validates the exported obse
 
 For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
 
-For live observability data, configure your service's PromQL and LogQL expressions in a local file, then run `sentinel observe --config C:\path\to\observability.json --id diag-my-api --service my-api --summary "API requests are slow"`. The [observability setup guide](docs/OBSERVABILITY_ADAPTER.md) lists the exact fields, calculation, authentication support, and limits. Sentinel needs your service to already publish metrics and logs.
+For live observability data, configure your service's PromQL and LogQL expressions in a local file, then run `sentinel observe --config C:\path\to\observability.json --id diag-my-api --service my-api --summary "API requests are slow"`. The [observability setup guide](docs/OBSERVABILITY_ADAPTER.md) lists the exact fields, calculation, freshness and request-volume checks, authentication support, and limits. The report shows source sample times, configured metric windows, and quality notes for withheld measurements. Sentinel needs your service to already publish metrics and logs.
 
 A live diagnostic adapter implements this existing interface.
 

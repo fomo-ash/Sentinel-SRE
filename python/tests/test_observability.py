@@ -26,7 +26,9 @@ def _config():
     )
 
 
-def _transport(*, stale=False, unauthorized=False, total=100, failed=12):
+def _transport(
+    *, stale=False, unauthorized=False, total=100, failed=12, latency_skew=0
+):
     calls = []
 
     def respond(request):
@@ -41,7 +43,9 @@ def _transport(*, stale=False, unauthorized=False, total=100, failed=12):
                 "latency_query": 1.9,
             }
             query = request.url.params["query"]
-            timestamp = NOW.timestamp() - (600 if stale else 0)
+            timestamp = NOW.timestamp() - (
+                600 if stale else latency_skew if query == "latency_query" else 0
+            )
             return httpx.Response(
                 200,
                 json={
@@ -102,8 +106,10 @@ def test_observability_client_runs_read_only_graph_and_calculates_ratio():
     assert result["tool_call_count"] == 3
     assert result["diagnosis"]["status"] == "inconclusive"
     assert any(
-        item["observation"]
-        == "http_error_ratio=0.12 ratio over 5m (calculated: 12 / 100)"
+        item["observation"].startswith(
+            "http_error_ratio=0.12 ratio over 5m (calculated: 12 / 100)"
+        )
+        and "total_requests=100" in item["observation"]
         for item in result["evidence"]
     )
     assert {item["source_ref"].split(":", 1)[0] for item in result["evidence"]} == {
@@ -122,9 +128,7 @@ def test_observability_client_rejects_bad_metric_read(problem):
     with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
         with pytest.raises(DiagnosticReadError) as failure:
             client.read("health", "diag-my-api", "my-api")
-    assert failure.value.category == (
-        "invalid_response" if problem == "stale" else "unavailable"
-    )
+    assert failure.value.category == ("stale" if problem == "stale" else "unavailable")
 
 
 def test_observability_config_requires_https_for_remote_origin():
@@ -138,9 +142,66 @@ def test_zero_request_count_does_not_become_zero_error_ratio():
     transport, _ = _transport(total=0, failed=0)
     with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
         snapshot = client.read("metrics", "diag-my-api", "my-api")
-    assert [item["id"] for item in snapshot["metrics"]] == [
-        "request_latency_p95_seconds"
-    ]
+    assert snapshot["metrics"] == []
+    assert "below the configured minimum" in snapshot["quality_notes"][0]
+
+
+def test_low_volume_quality_note_reaches_graph_report():
+    transport, _ = _transport(total=5, failed=1)
+    with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
+        graph = build_graph(diagnostic_client=client)
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "low-volume-test",
+                    "investigation_mode": "simulated",
+                }
+            },
+        )
+    assert not any(item["kind"] == "metric" for item in result["evidence"])
+    assert "below the configured minimum" in result["quality_notes"][0]
+
+
+def test_misaligned_metric_samples_are_rejected():
+    transport, _ = _transport(latency_skew=45)
+    with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
+        with pytest.raises(DiagnosticReadError) as failure:
+            client.read("metrics", "diag-my-api", "my-api")
+    assert failure.value.category == "incompatible_window"
+
+
+def test_metric_evidence_uses_source_sample_time():
+    transport, _ = _transport(latency_skew=10)
+    with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
+        graph = build_graph(diagnostic_client=client)
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "sample-time-test",
+                    "investigation_mode": "simulated",
+                }
+            },
+        )
+    latency = next(
+        item
+        for item in result["evidence"]
+        if item["id"].endswith(":request_latency_p95_seconds")
+    )
+    assert latency["observed_at"] == "2026-12-16T09:59:50Z"
 
 
 def test_failed_count_above_total_rejects_metric_read():

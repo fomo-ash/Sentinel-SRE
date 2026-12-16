@@ -56,6 +56,7 @@ def _read_only(args: argparse.Namespace, client: DiagnosticClient) -> dict:
         "diagnostic_latency_ms": result["diagnostic_latency_ms"],
         "evidence": result["evidence"],
         "diagnostic_failures": result["diagnostic_failures"],
+        "quality_notes": result.get("quality_notes", []),
         "diagnosis": result["diagnosis"],
     }
 
