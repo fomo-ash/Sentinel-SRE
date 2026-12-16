@@ -120,6 +120,11 @@ def _print_report(report: dict, output_format: str) -> None:
         incident = report["incident"]
         print(f"Incident {incident['id']} ({incident['service']})")
         print(f"Severity {report['final_severity']}")
+        assessment = report.get("severity_assessment")
+        if assessment:
+            print(f"Measured severity reason {assessment['reason']}")
+            for trigger in assessment["triggers"]:
+                print(f"Severity trigger {trigger}")
         print(
             f"Investigation {report['investigation_stop_reason']}, "
             f"{report['tool_call_count']} reads"
@@ -128,10 +133,29 @@ def _print_report(report: dict, output_format: str) -> None:
         print(diagnosis.get("summary", ""))
         print(f"Report {report['incident']['summary']}")
         if report["final_severity"] == "unknown":
-            print(
-                "Severity explanation: the report did not match supported impact "
-                "criteria in the severity policy."
+            reasons = {
+                "insufficient_measured_evidence": (
+                    "Required current metrics were missing, mismatched, or below "
+                    "the minimum request count."
+                ),
+                "conflicting_reported_impact": (
+                    "Reported impact conflicts with measured service impact."
+                ),
+                "no_measured_threshold": (
+                    "The measured values did not cross a configured severity threshold."
+                ),
+            }
+            explanation = (
+                reasons.get(
+                    assessment["reason"], "Measured impact remains unclassified."
+                )
+                if assessment
+                else (
+                    "The report did not match supported impact criteria "
+                    "in the severity policy."
+                )
             )
+            print(f"Severity explanation: {explanation}")
         print("Observed evidence")
         for item in report["evidence"]:
             print(f"- [{item['id']}] {item['observation']}")
@@ -150,6 +174,11 @@ def _print_report(report: dict, output_format: str) -> None:
                     "Supporting evidence "
                     + ", ".join(hypothesis["supporting_evidence_ids"])
                 )
+        elif report.get("next_checks"):
+            print(
+                "Diagnosis explanation: current signals suggest checks, but do "
+                "not prove a root cause."
+            )
         elif diagnosis.get("source") == "deterministic":
             print(
                 "Diagnosis explanation: the current observations did not meet "
@@ -158,6 +187,12 @@ def _print_report(report: dict, output_format: str) -> None:
             )
         for question in diagnosis.get("unresolved_questions", []):
             print(f"Follow-up: {question}")
+        for hypothesis in report.get("hypothesis_assessments", []):
+            print(f"Possible cause ({hypothesis['status']}): {hypothesis['cause']}")
+            print("  Evidence " + ", ".join(hypothesis["supporting_evidence_ids"]))
+        for check in report.get("next_checks", []):
+            print(f"Next read-only check: {check['component']} — {check['read']}")
+            print(f"  Distinguishes: {check['distinguishes']}")
 
 
 def _demo(args) -> int:
@@ -212,7 +247,12 @@ def _observe(args) -> int:
         prometheus_token_file=args.prometheus_token_file,
         loki_token_file=args.loki_token_file,
     ) as client:
-        report = cli._read_only(arguments, client)
+        report = cli._read_only(
+            arguments,
+            client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
     _print_report(report, args.format)
     return 0
 

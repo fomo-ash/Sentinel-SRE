@@ -65,7 +65,7 @@ Completed: optional metric time/count fields, configurable live freshness and mi
 
 ### 3. Add explicit, configurable severity policy
 
-Do not select thresholds from one synthetic fixture. Add per-service policy configuration for availability, error ratio, latency objectives, evaluation window, minimum sample volume, and impact scope. Establish defaults only after selecting and documenting the intended SLO semantics with the project owner. Preserve `unknown` when required measurements are missing, stale, below sample minimum, or contradictory.
+The live adapter now accepts an optional service-specific policy for error ratio and p95 thresholds, evaluation window, minimum request volume, and service-wide scope. It has no packaged severity thresholds. It preserves `unknown` when required measurements are missing, stale, below the minimum, or contradictory. Availability thresholds, route-level scope, and user-impact semantics remain open.
 
 Candidate calculation shape, subject to policy decisions:
 
@@ -76,17 +76,17 @@ latency_burn = observed_latency_p95 / latency_objective_p95
 
 These are ratios to configured objectives, not severity levels by themselves. A policy must explicitly map sustained burn, affected scope, and duration to severity. Avoid averaging unrelated metrics into an opaque score. Report each trigger, threshold, observed value, window, and missing input. Keep stated user impact from the incident report separate from measured technical impact and show conflicts for review.
 
-Deliverables: versioned config schema and validator, deterministic policy table, explanation fields in report, and tests for threshold equality, durations, missing data, conflicting signals, and scope.
+Completed: strict threshold config, deterministic threshold decision after the diagnostic loop, checkpointed explanation and evidence IDs, and tests for missing data, conflicting report impact, and threshold ordering. Remaining: duration semantics beyond one configured window, isolated-impact scope, and reviewed objective choices.
 
 ### 4. Expand causal hypotheses and next checks
 
-Add a small, inspectable hypothesis catalog before relying on an LLM. Each rule must declare required evidence, supporting evidence, contradicting evidence, expected time-window relationship, and a safe next read-only check. Examples to evaluate include dependency timeouts, resource saturation, and elevated errors with normal dependency health. A rule should abstain when required evidence is absent or contradictory.
+The first opt-in live catalog now considers configured dependency timeout logs alongside elevated errors, and CPU utilization alongside high latency. Each result cites current evidence and suggests a bounded read-only next check. It labels these correlations as plausible or insufficient evidence while keeping causal diagnosis inconclusive. Contradicting-evidence checks, dependency health observations, and broader causal validation remain open.
 
 Do not use counts of correlated symptoms as independent confidence. For each hypothesis, report one of: `supported_by_rule`, `plausible`, or `insufficient_evidence`, and explain the rule and citations. These labels describe policy evidence, not calibrated probabilities. Only report numeric confidence after calibration against a reviewed, representative labeled set.
 
 For an inconclusive result, select a next check from a bounded allowlist based on missing discriminating evidence. The suggestion must identify the component, read, and expected distinction between hypotheses. It must not execute a mutation.
 
-Deliverables: rule schema/catalog, competing-hypothesis tests, contradiction tests, deterministic next-check planner, and evaluation against frozen development and held-out cases.
+Completed: two inspectable candidate rules, bounded next checks, and synthetic graph tests. Remaining: explicit contradiction rules, representative independent labels, competing-cause evaluation, and calibrated acceptance gates.
 
 ### 5. Keep optional GenAI bounded and evidence-grounded
 

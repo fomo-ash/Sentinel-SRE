@@ -8,8 +8,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from sentinel.nodes.impact_policy import ImpactPolicy
+from sentinel.nodes.live_diagnosis import LiveDiagnosisPolicy
 from sentinel.schemas import DiagnosticKind
 from sentinel.tools.diagnostics import (
     DiagnosticReadError,
@@ -48,16 +50,34 @@ class ObservabilityConfig(BaseModel):
     total_requests_query: str = Field(min_length=1, max_length=1000)
     failed_requests_query: str = Field(min_length=1, max_length=1000)
     latency_p95_query: str = Field(min_length=1, max_length=1000)
+    cpu_utilization_query: str | None = Field(
+        default=None, min_length=1, max_length=1000
+    )
     logs_query: str = Field(min_length=1, max_length=1000)
     window_minutes: int = Field(ge=1, le=60)
     max_sample_age_seconds: int = Field(default=60, ge=1, le=3600)
     max_metric_skew_seconds: int = Field(default=30, ge=0, le=300)
     minimum_request_count: int = Field(default=30, ge=1, le=1_000_000)
+    impact_policy: ImpactPolicy | None = None
+    diagnosis_policy: LiveDiagnosisPolicy | None = None
 
     @field_validator("prometheus_url", "loki_url")
     @classmethod
     def valid_origin(cls, value: str) -> str:
         return _origin(value)
+
+    @model_validator(mode="after")
+    def matching_policy_window(self) -> "ObservabilityConfig":
+        if self.impact_policy and (
+            self.impact_policy.window_minutes != self.window_minutes
+            or self.impact_policy.minimum_request_count != self.minimum_request_count
+        ):
+            raise ValueError(
+                "impact policy window and minimum count must match queries"
+            )
+        if self.diagnosis_policy and not self.impact_policy:
+            raise ValueError("live diagnosis requires an impact policy")
+        return self
 
 
 def load_observability_config(path: Path) -> ObservabilityConfig:
@@ -228,6 +248,11 @@ class ObservabilityClient:
             total_measurement = self._prom_value(self.config.total_requests_query)
             failed_measurement = self._prom_value(self.config.failed_requests_query)
             latency_measurement = self._prom_value(self.config.latency_p95_query)
+            cpu_measurement = (
+                self._prom_value(self.config.cpu_utilization_query)
+                if self.config.cpu_utilization_query
+                else None
+            )
             metrics = []
             quality_notes = []
             window = f"{self.config.window_minutes}m"
@@ -239,7 +264,12 @@ class ObservabilityClient:
             end = observed_at
             samples = [
                 item[1]
-                for item in (total_measurement, failed_measurement, latency_measurement)
+                for item in (
+                    total_measurement,
+                    failed_measurement,
+                    latency_measurement,
+                    cpu_measurement,
+                )
                 if item is not None
             ]
             if (
@@ -311,6 +341,23 @@ class ObservabilityClient:
                 )
             elif latency is None:
                 quality_notes.append("p95 latency query returned no sample.")
+            if cpu_measurement is not None:
+                cpu, cpu_time = cpu_measurement
+                if not 0 <= cpu <= 1:
+                    raise DiagnosticReadError("invalid_response")
+                metrics.append(
+                    {
+                        "id": "cpu_utilization_ratio",
+                        "name": "cpu_utilization_ratio",
+                        "value": cpu,
+                        "unit": "ratio",
+                        "window": window,
+                        "calculation": "source-calculated CPU utilization",
+                        "sampled_at": cpu_time.isoformat().replace("+00:00", "Z"),
+                        "window_start": start,
+                        "window_end": end,
+                    }
+                )
             data = {**base, "metrics": metrics, "quality_notes": quality_notes}
         elif kind == "logs":
             limit = 20 if limit is None else limit

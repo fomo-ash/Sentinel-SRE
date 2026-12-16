@@ -17,7 +17,9 @@ from sentinel.nodes.diagnose import (
     diagnose_baseline,
 )
 from sentinel.nodes.evaluate import evaluate_evidence
+from sentinel.nodes.impact_policy import ImpactPolicy, assess_measured_impact
 from sentinel.nodes.investigate import DIAGNOSTIC_PLAN, plan_diagnostics, run_diagnostic
+from sentinel.nodes.live_diagnosis import LiveDiagnosisPolicy, diagnose_live
 from sentinel.nodes.llm_classify import ClassificationModel, build_llm_classify_node
 from sentinel.nodes.propose_remediation import propose_remediation
 from sentinel.nodes.remediate import build_prepare_execution_node, build_remediate_node
@@ -43,6 +45,9 @@ def receive_incident(state: InvestigationState) -> dict:
     validate_incident(incident)
     return {
         "severity": "unknown",
+        "severity_assessment": None,
+        "hypothesis_assessments": [],
+        "next_checks": [],
         "symptoms": [],
         "hypotheses": [],
         "evidence": [],
@@ -238,6 +243,8 @@ def build_graph(
     diagnostic_client: DiagnosticClient | None = None,
     remediation_client: RemediationClient | None = None,
     diagnosis_model: DiagnosisModel | None = None,
+    impact_policy: ImpactPolicy | None = None,
+    live_diagnosis_policy: LiveDiagnosisPolicy | None = None,
     max_investigation_rounds: int = 3,
     max_tool_calls: int = 6,
     max_attempts_per_read: int = 2,
@@ -352,7 +359,20 @@ def build_graph(
     workflow.add_node("run_diagnostic", run_node)
     workflow.add_node("evaluate_evidence", evaluate_evidence)
     workflow.add_node("finish_investigation", finish_investigation)
-    workflow.add_node("diagnose_baseline", diagnose_baseline)
+    if impact_policy is not None:
+        workflow.add_node(
+            "assess_measured_impact",
+            lambda state: assess_measured_impact(state, impact_policy),
+        )
+    if live_diagnosis_policy is None:
+        workflow.add_node("diagnose_baseline", diagnose_baseline)
+    if live_diagnosis_policy is not None:
+        if impact_policy is None:
+            raise ValueError("Live diagnosis requires an impact policy")
+        workflow.add_node(
+            "diagnose_live",
+            lambda state: diagnose_live(state, impact_policy, live_diagnosis_policy),
+        )
     workflow.add_node("llm_diagnose", llm_diagnose_node)
     workflow.add_node("propose_remediation", propose_remediation)
     workflow.add_node(
@@ -413,12 +433,26 @@ def build_graph(
         route_evaluation,
         {"continue": "plan_diagnostics", "stop": "finish_investigation"},
     )
+    if impact_policy is not None:
+        workflow.add_edge("finish_investigation", "assess_measured_impact")
     workflow.add_conditional_edges(
-        "finish_investigation",
+        "assess_measured_impact"
+        if impact_policy is not None
+        else "finish_investigation",
         route_diagnosis,
-        {"deterministic": "diagnose_baseline", "llm": "llm_diagnose"},
+        {
+            "deterministic": (
+                "diagnose_live"
+                if live_diagnosis_policy is not None
+                else "diagnose_baseline"
+            ),
+            "llm": "llm_diagnose",
+        },
     )
-    for diagnosis_node in ("diagnose_baseline", "llm_diagnose"):
+    for diagnosis_node in (
+        "diagnose_live" if live_diagnosis_policy is not None else "diagnose_baseline",
+        "llm_diagnose",
+    ):
         workflow.add_conditional_edges(
             diagnosis_node,
             route_remediation_proposal,
