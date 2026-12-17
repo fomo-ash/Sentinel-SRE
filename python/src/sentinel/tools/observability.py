@@ -17,6 +17,7 @@ from sentinel.tools.diagnostics import (
     DiagnosticReadError,
     validate_diagnostic_response,
 )
+from sentinel.tools.promql_window import validate_query_window
 from sentinel.tools.route_analysis import RouteAnalysisConfig, analyze_routes
 
 
@@ -62,6 +63,7 @@ class ObservabilityConfig(BaseModel):
     impact_policy: ImpactPolicy | None = None
     diagnosis_policy: LiveDiagnosisPolicy | None = None
     route_analysis: RouteAnalysisConfig | None = None
+    strict_query_windows: bool = False
 
     @field_validator("prometheus_url", "loki_url")
     @classmethod
@@ -79,6 +81,26 @@ class ObservabilityConfig(BaseModel):
             )
         if self.diagnosis_policy and not self.impact_policy:
             raise ValueError("live diagnosis requires an impact policy")
+        if self.strict_query_windows:
+            queries = {
+                "total_requests_query": self.total_requests_query,
+                "failed_requests_query": self.failed_requests_query,
+                "latency_p95_query": self.latency_p95_query,
+            }
+            if self.route_analysis:
+                route = self.route_analysis
+                queries["route_analysis.total_requests_query"] = (
+                    route.total_requests_query
+                )
+                queries["route_analysis.failed_requests_query"] = (
+                    route.failed_requests_query
+                )
+                queries["route_analysis.latency_p95_query"] = route.latency_p95_query
+            for name, query in queries.items():
+                try:
+                    validate_query_window(query, self.window_minutes)
+                except ValueError as exc:
+                    raise ValueError(f"{name}: {exc}") from exc
         return self
 
 
@@ -177,8 +199,12 @@ class ObservabilityClient:
         return data
 
     def _prom_value(self, query: str) -> tuple[float, datetime] | None:
+        # Prometheus returns instant-query timestamps at millisecond precision.
+        # Floor the requested time so its echoed sample stays inside the
+        # evidence window, whose end is the original microsecond timestamp.
+        query_time = math.floor(self.now.timestamp() * 1000) / 1000
         data = self._get(
-            self.prom, "/api/v1/query", {"query": query, "time": self.now.timestamp()}
+            self.prom, "/api/v1/query", {"query": query, "time": query_time}
         )
         result = data.get("data")
         if not isinstance(result, dict) or result.get("resultType") != "vector":
@@ -363,7 +389,7 @@ class ObservabilityClient:
             data = {**base, "metrics": metrics, "quality_notes": quality_notes}
             if self.config.route_analysis is not None:
                 try:
-                    findings = analyze_routes(
+                    findings, route_notes = analyze_routes(
                         self.config.route_analysis,
                         now=self.now,
                         window_minutes=self.config.window_minutes,
@@ -375,19 +401,12 @@ class ObservabilityClient:
                     )
                 except DiagnosticReadError as exc:
                     findings = []
-                    data["quality_notes"].append(
+                    route_notes = [
                         f"Route analysis unavailable ({exc.category}); "
                         "service metrics remain available."
-                    )
+                    ]
                 data["route_findings"] = findings
-                if not findings and not any(
-                    note.startswith("Route analysis unavailable")
-                    for note in data["quality_notes"]
-                ):
-                    data["quality_notes"].append(
-                        "No allowlisted route met the request-volume and "
-                        "freshness requirements."
-                    )
+                data["quality_notes"].extend(route_notes)
         elif kind == "logs":
             limit = 20 if limit is None else limit
             if not 1 <= limit <= 50:

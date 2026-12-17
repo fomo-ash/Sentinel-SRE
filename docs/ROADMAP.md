@@ -79,6 +79,8 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases
 
 ## Public alpha packaging
 
+An opt-in live model suggestion path now lets `sentinel observe` add cited, read-only hypotheses using an operator-supplied cloud key. The default install and command need no key. The model cannot set severity, confirm a cause, or authorize remediation. Broader causal support still needs independent labels and real-project evaluation.
+
 The demo text report includes observations, source references, timestamps, and a decision explanation so users can inspect both evidence and diagnosis-policy coverage.
 
 The first next-phase slice adds a read-only snapshot directory adapter and `sentinel analyze` for exported project data. The existing graph and narrow severity/diagnosis policies apply. Metric calculations, freshness checks, service objectives, broader diagnosis rules, and live adapters remain planned in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md). [Snapshot format](PROJECT_SNAPSHOT_ADAPTER.md)
@@ -93,4 +95,8 @@ The combined severity and live-diagnosis phase adds optional, service-specific i
 
 The route analysis phase adds optional grouped Prometheus instant and range queries. It ranks bounded, allowlisted route templates by failed request count and records per-route error ratio, p95, and sampled threshold crossings. Low-volume and incomplete trends remain explicit; route query failures do not erase service metrics. The route result does not set severity or a causal diagnosis. [Route guide](ROUTE_ANALYSIS.md)
 
+The evidence reliability phase adds opt-in strict range-selector checks for configured service and route PromQL. It rejects mismatched or unsupported range forms before a network read. Route quality notes now distinguish missing, stale, misaligned, low-volume, incomplete, and same-timestamp conflicting data; one bad route does not remove valid routes or service metrics. This is a conservative syntax check, not full PromQL equivalence proof. A non-demo integration review still requires an instrumented project and its operator-owned endpoint configuration. [Adapter guide](OBSERVABILITY_ADAPTER.md)
+
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)
+
+The Imagica/CloudPix Docker pilot exposed Prometheus millisecond timestamp rounding; the live adapter now floors query time to that precision and has regression coverage. The local pilot uses isolated containers and read-only Sentinel analysis.

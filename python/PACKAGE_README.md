@@ -25,8 +25,9 @@ Use `sentinel init` to provision account-private state for saved workflows. Exis
 - Deterministic diagnosis supports a narrow API database authentication rejection. Other evidence can produce an inconclusive result.
 - One allowlisted synthetic remediation for the original database-login fixture.
 - Optional model and retrieval integrations require separate extras and configuration. They have small synthetic evaluations with documented misses.
+- `sentinel observe` reads configured Prometheus and Loki data. Install `sentinel-sre[llm]`, set your own `OPENAI_API_KEY` and `SENTINEL_OPENAI_MODEL`, and add `--model-hypotheses` for optional cited suggestions and read-only next checks. The default needs no key. Model suggestions do not confirm a root cause or authorize remediation.
 - Local OS-account ownership, explicit approval, durable receipts, and read-only MCP diagnostics.
 
-The alpha is intended for local exercises and workflow development. Production observability connectors, shared operators, and broader diagnosis and remediation coverage are future work.
+The alpha is intended for local exercises and workflow development. Broader diagnosis validation, shared operators, and production remediation coverage are future work.
 
 [Source and operator guide](https://github.com/fomo-ash/Sentinel-SRE)

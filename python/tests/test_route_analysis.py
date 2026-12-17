@@ -49,7 +49,14 @@ def _config():
     )
 
 
-def _transport(*, duplicate=False, missing_trend=False):
+def _transport(
+    *,
+    duplicate=False,
+    missing_trend=False,
+    missing_current=False,
+    stale_route=False,
+    range_conflict=False,
+):
     calls = []
     values = {
         "route_total": [100, 80, 5],
@@ -63,8 +70,20 @@ def _transport(*, duplicate=False, missing_trend=False):
         if request.url.path == "/api/v1/query":
             if query in values:
                 rows = [
-                    {"metric": {"route": route}, "value": [NOW.timestamp(), str(value)]}
+                    {
+                        "metric": {"route": route},
+                        "value": [
+                            NOW.timestamp()
+                            - (120 if stale_route and route == "/checkout" else 0),
+                            str(value),
+                        ],
+                    }
                     for route, value in zip(ROUTES, values[query])
+                    if not (
+                        missing_current
+                        and route == "/checkout"
+                        and query == "route_failed"
+                    )
                 ]
                 if duplicate:
                     rows.append(rows[0])
@@ -97,6 +116,11 @@ def _transport(*, duplicate=False, missing_trend=False):
                         if query == "route_latency"
                         and route == "/orders/{id}"
                         and index == 2
+                        else value + 1
+                        if range_conflict
+                        and route == "/checkout"
+                        and query == "route_failed"
+                        and index == 4
                         else value
                     )
                     samples.append([stamp, str(point)])
@@ -138,8 +162,52 @@ def test_routes_are_ranked_and_trends_show_sampled_breaches():
 def test_missing_route_trend_is_insufficient_not_sustained():
     transport, _ = _transport(missing_trend=True)
     with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
-        findings = client.read("metrics", "diag-my-api", "my-api")["route_findings"]
+        snapshot = client.read("metrics", "diag-my-api", "my-api")
+    findings = snapshot["route_findings"]
     assert findings[1]["trend_status"] == "insufficient_data"
+    assert any("comparable trend samples" in note for note in snapshot["quality_notes"])
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ("missing_current", "missing a current"),
+        ("stale_route", "stale or future"),
+        ("range_conflict", "instant and range values disagree"),
+    ],
+)
+def test_one_bad_route_is_withheld_without_losing_other_routes(change, expected):
+    transport, _ = _transport(**{change: True})
+    with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
+        snapshot = client.read("metrics", "diag-my-api", "my-api")
+    assert [item["route"] for item in snapshot["route_findings"]] == ["/orders/{id}"]
+    assert any(expected in note for note in snapshot["quality_notes"])
+    assert any(metric["id"] == "http_error_ratio" for metric in snapshot["metrics"])
+
+
+def test_low_volume_route_has_specific_quality_note():
+    transport, _ = _transport()
+    with ObservabilityClient(_config(), transport=transport, now=NOW) as client:
+        snapshot = client.read("metrics", "diag-my-api", "my-api")
+    assert any("fewer requests" in note for note in snapshot["quality_notes"])
+
+
+def test_conflicting_route_data_reaches_read_only_report_without_action():
+    config = _config()
+    transport, _ = _transport(range_conflict=True)
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        report = cli._read_only(
+            argparse.Namespace(
+                id="diag-my-api", service="my-api", summary="API requests are slow"
+            ),
+            client,
+            impact_policy=config.impact_policy,
+        )
+    assert [item["route"] for item in report["route_findings"]] == ["/orders/{id}"]
+    assert any(
+        "instant and range values disagree" in note for note in report["quality_notes"]
+    )
+    assert report["diagnosis"]["status"] == "inconclusive"
 
 
 def test_duplicate_route_series_isolated_from_service_metrics():

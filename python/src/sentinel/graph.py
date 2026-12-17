@@ -20,6 +20,7 @@ from sentinel.nodes.evaluate import evaluate_evidence
 from sentinel.nodes.impact_policy import ImpactPolicy, assess_measured_impact
 from sentinel.nodes.investigate import DIAGNOSTIC_PLAN, plan_diagnostics, run_diagnostic
 from sentinel.nodes.live_diagnosis import LiveDiagnosisPolicy, diagnose_live
+from sentinel.nodes.live_model import LiveHypothesisModel, suggest_live_hypotheses
 from sentinel.nodes.llm_classify import ClassificationModel, build_llm_classify_node
 from sentinel.nodes.propose_remediation import propose_remediation
 from sentinel.nodes.remediate import build_prepare_execution_node, build_remediate_node
@@ -48,6 +49,7 @@ def receive_incident(state: InvestigationState) -> dict:
         "severity_assessment": None,
         "hypothesis_assessments": [],
         "next_checks": [],
+        "hypothesis_model_failure": None,
         "symptoms": [],
         "hypotheses": [],
         "evidence": [],
@@ -196,6 +198,19 @@ def route_remediation_mode(config: RunnableConfig) -> str:
     raise ValueError(f"Unsupported remediation mode: {mode}")
 
 
+def route_live_model(state: InvestigationState, config: RunnableConfig) -> str:
+    mode = config.get("configurable", {}).get("live_model_mode", "off")
+    if mode in ("off", "hypotheses"):
+        return mode
+    raise ValueError(f"Unsupported live model mode: {mode}")
+
+
+def route_after_live(state: InvestigationState, config: RunnableConfig) -> str:
+    if route_live_model(state, config) == "hypotheses":
+        return "hypotheses"
+    return route_remediation_mode(config)
+
+
 def route_remediation_proposal(
     state: InvestigationState, config: RunnableConfig
 ) -> str:
@@ -246,6 +261,7 @@ def build_graph(
     diagnosis_model: DiagnosisModel | None = None,
     impact_policy: ImpactPolicy | None = None,
     live_diagnosis_policy: LiveDiagnosisPolicy | None = None,
+    live_hypothesis_model: LiveHypothesisModel | None = None,
     max_investigation_rounds: int = 3,
     max_tool_calls: int = 6,
     max_attempts_per_read: int = 2,
@@ -342,6 +358,13 @@ def build_graph(
         )
 
     def investigation_route(state: InvestigationState, config: RunnableConfig) -> str:
+        if route_live_model(state, config) == "hypotheses":
+            if live_diagnosis_policy is None or live_hypothesis_model is None:
+                raise ValueError("Model hypotheses require live diagnosis and a model")
+            if route_remediation_mode(config) != "off":
+                raise ValueError("Model hypotheses are read-only")
+            if route_diagnosis(state, config) != "deterministic":
+                raise ValueError("Model hypotheses require deterministic live diagnosis")
         return route_investigation(
             state,
             config,
@@ -373,6 +396,10 @@ def build_graph(
         workflow.add_node(
             "diagnose_live",
             lambda state: diagnose_live(state, impact_policy, live_diagnosis_policy),
+        )
+        workflow.add_node(
+            "model_live_hypotheses",
+            lambda state: suggest_live_hypotheses(state, live_hypothesis_model),
         )
     workflow.add_node("llm_diagnose", llm_diagnose_node)
     workflow.add_node("propose_remediation", propose_remediation)
@@ -450,8 +477,22 @@ def build_graph(
             "llm": "llm_diagnose",
         },
     )
+    if live_diagnosis_policy is not None:
+        workflow.add_conditional_edges(
+            "diagnose_live",
+            route_after_live,
+            {
+                "off": END,
+                "hypotheses": "model_live_hypotheses",
+                "proposal": "propose_remediation",
+                "approval": "propose_remediation",
+                "simulated": "propose_remediation",
+            },
+        )
     for diagnosis_node in (
-        "diagnose_live" if live_diagnosis_policy is not None else "diagnose_baseline",
+        "model_live_hypotheses"
+        if live_diagnosis_policy is not None
+        else "diagnose_baseline",
         "llm_diagnose",
     ):
         workflow.add_conditional_edges(

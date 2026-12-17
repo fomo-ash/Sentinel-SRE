@@ -257,6 +257,7 @@ class InvestigationState(TypedDict):
     severity_assessment: NotRequired[dict | None]
     hypothesis_assessments: NotRequired[list[dict]]
     next_checks: NotRequired[list[dict]]
+    hypothesis_model_failure: NotRequired[str | None]
     symptoms: NotRequired[list[str]]
     model_interpretation: NotRequired[classifySchema | None]
     classification_source: NotRequired[ClassificationSource]

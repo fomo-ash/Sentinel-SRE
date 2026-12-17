@@ -167,6 +167,79 @@ def test_observability_client_rejects_bad_metric_read(problem):
     assert failure.value.category == ("stale" if problem == "stale" else "unavailable")
 
 
+@pytest.mark.parametrize(
+    ("sample_offset", "expected_category"), [(0, None), (0.01, "stale")]
+)
+def test_prometheus_millisecond_query_time_stays_in_window(
+    sample_offset, expected_category
+):
+    now = datetime(2026, 12, 16, 10, 0, 0, 600, tzinfo=UTC)
+
+    def respond(request):
+        assert request.url.path == "/api/v1/query"
+        query_time = float(request.url.params["time"])
+        assert query_time == now.timestamp() - 0.0006
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {},
+                            "value": [query_time + sample_offset, "1"],
+                        }
+                    ],
+                },
+            },
+        )
+
+    with ObservabilityClient(
+        _config(), transport=httpx.MockTransport(respond), now=now
+    ) as client:
+        if expected_category is None:
+            assert client.read("health", "diag-my-api", "my-api")["status"] == "healthy"
+        else:
+            with pytest.raises(DiagnosticReadError) as failure:
+                client.read("health", "diag-my-api", "my-api")
+            assert failure.value.category == expected_category
+
+
+def test_prometheus_millisecond_samples_validate_in_metric_window():
+    now = datetime(2026, 12, 16, 10, 0, 0, 600, tzinfo=UTC)
+    values = {"total_query": "100", "failed_query": "12", "latency_query": "1.9"}
+
+    def respond(request):
+        query = request.url.params["query"]
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {},
+                            "value": [float(request.url.params["time"]), values[query]],
+                        }
+                    ],
+                },
+            },
+        )
+
+    with ObservabilityClient(
+        _config(), transport=httpx.MockTransport(respond), now=now
+    ) as client:
+        snapshot = client.read("metrics", "diag-my-api", "my-api")
+    assert len(snapshot["metrics"]) == 2
+    assert all(
+        datetime.fromisoformat(metric["sampled_at"].replace("Z", "+00:00"))
+        <= datetime.fromisoformat(metric["window_end"].replace("Z", "+00:00"))
+        for metric in snapshot["metrics"]
+    )
+
+
 def test_observability_config_requires_https_for_remote_origin():
     with pytest.raises(ValueError):
         ObservabilityConfig.model_validate(
@@ -296,6 +369,70 @@ def test_opt_in_measured_severity_and_plausible_causes():
     }
     assert len(calls) == 6
     assert all(method == "GET" for method, _ in calls)
+
+
+def test_opt_in_live_model_adds_only_read_only_hypotheses():
+    from test_live_model import FakeModel
+
+    config = _config(impact=True, diagnosis=True)
+    transport, calls = _transport()
+    model = FakeModel({"hypotheses": []})
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+            live_hypothesis_model=model,
+        )
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "live-model-read-only",
+                    "investigation_mode": "simulated",
+                    "live_model_mode": "hypotheses",
+                }
+            },
+        )
+    assert model.calls == 1
+    assert result["diagnosis"]["status"] == "inconclusive"
+    assert result["action_proposal"] is None
+    assert all(method == "GET" for method, _ in calls)
+
+
+def test_live_model_missing_adapter_fails_before_reads():
+    config = _config(impact=True, diagnosis=True)
+    transport, calls = _transport()
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
+        with pytest.raises(ValueError, match="require live diagnosis and a model"):
+            graph.invoke(
+                {
+                    "incident": {
+                        "id": "diag-my-api",
+                        "service": "my-api",
+                        "summary": "API requests are slow",
+                    }
+                },
+                {
+                    "configurable": {
+                        "thread_id": "missing-live-model",
+                        "investigation_mode": "simulated",
+                        "live_model_mode": "hypotheses",
+                    }
+                },
+            )
+    assert calls == []
 
 
 def test_measured_policy_abstains_on_low_volume_and_report_conflict():
