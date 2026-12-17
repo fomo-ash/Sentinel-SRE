@@ -205,8 +205,16 @@ def _print_report(report: dict, output_format: str) -> None:
             )
         for question in diagnosis.get("unresolved_questions", []):
             print(f"Follow-up: {question}")
+        if report.get("hypothesis_model_failure"):
+            print(
+                f"Model suggestions unavailable: {report['hypothesis_model_failure']}"
+            )
         for hypothesis in report.get("hypothesis_assessments", []):
-            print(f"Possible cause ({hypothesis['status']}): {hypothesis['cause']}")
+            source = " [model]" if hypothesis.get("source") == "model" else ""
+            print(
+                f"Possible cause ({hypothesis['status']}){source}: "
+                f"{hypothesis['cause']}"
+            )
             print("  Evidence " + ", ".join(hypothesis["supporting_evidence_ids"]))
         for check in report.get("next_checks", []):
             print(f"Next read-only check: {check['component']} — {check['read']}")
@@ -260,6 +268,13 @@ def _observe(args) -> int:
         id=args.id, service=args.service, summary=args.summary
     )
     config = load_observability_config(args.config)
+    model = None
+    if args.model_hypotheses:
+        if config.diagnosis_policy is None:
+            raise ValueError("Model hypotheses require a live diagnosis policy")
+        from sentinel.openai_live_model import create_openai_live_model
+
+        model = create_openai_live_model()
     with ObservabilityClient(
         config,
         prometheus_token_file=args.prometheus_token_file,
@@ -270,6 +285,7 @@ def _observe(args) -> int:
             client,
             impact_policy=config.impact_policy,
             live_diagnosis_policy=config.diagnosis_policy,
+            live_hypothesis_model=model,
         )
     _print_report(report, args.format)
     return 0
@@ -326,6 +342,11 @@ def main(argv: list[str] | None = None) -> int:
     observe.add_argument("--prometheus-token-file", type=Path)
     observe.add_argument("--loki-token-file", type=Path)
     observe.add_argument("--format", choices=("text", "json"), default="text")
+    observe.add_argument(
+        "--model-hypotheses",
+        action="store_true",
+        help="Suggest cited, read-only hypotheses using your configured OpenAI key",
+    )
     probe = commands.add_parser(
         "probe", help="Measure one GET response from a project API"
     )

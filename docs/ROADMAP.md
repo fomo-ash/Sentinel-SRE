@@ -79,6 +79,8 @@ Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases
 
 ## Public alpha packaging
 
+An opt-in live model suggestion path now lets `sentinel observe` add cited, read-only hypotheses using an operator-supplied cloud key. The default install and command need no key. The model cannot set severity, confirm a cause, or authorize remediation. Broader causal support still needs independent labels and real-project evaluation.
+
 The demo text report includes observations, source references, timestamps, and a decision explanation so users can inspect both evidence and diagnosis-policy coverage.
 
 The first next-phase slice adds a read-only snapshot directory adapter and `sentinel analyze` for exported project data. The existing graph and narrow severity/diagnosis policies apply. Metric calculations, freshness checks, service objectives, broader diagnosis rules, and live adapters remain planned in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md). [Snapshot format](PROJECT_SNAPSHOT_ADAPTER.md)

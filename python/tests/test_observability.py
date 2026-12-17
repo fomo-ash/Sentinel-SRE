@@ -298,6 +298,70 @@ def test_opt_in_measured_severity_and_plausible_causes():
     assert all(method == "GET" for method, _ in calls)
 
 
+def test_opt_in_live_model_adds_only_read_only_hypotheses():
+    from test_live_model import FakeModel
+
+    config = _config(impact=True, diagnosis=True)
+    transport, calls = _transport()
+    model = FakeModel({"hypotheses": []})
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+            live_hypothesis_model=model,
+        )
+        result = graph.invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "live-model-read-only",
+                    "investigation_mode": "simulated",
+                    "live_model_mode": "hypotheses",
+                }
+            },
+        )
+    assert model.calls == 1
+    assert result["diagnosis"]["status"] == "inconclusive"
+    assert result["action_proposal"] is None
+    assert all(method == "GET" for method, _ in calls)
+
+
+def test_live_model_missing_adapter_fails_before_reads():
+    config = _config(impact=True, diagnosis=True)
+    transport, calls = _transport()
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        graph = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        )
+        with pytest.raises(ValueError, match="require live diagnosis and a model"):
+            graph.invoke(
+                {
+                    "incident": {
+                        "id": "diag-my-api",
+                        "service": "my-api",
+                        "summary": "API requests are slow",
+                    }
+                },
+                {
+                    "configurable": {
+                        "thread_id": "missing-live-model",
+                        "investigation_mode": "simulated",
+                        "live_model_mode": "hypotheses",
+                    }
+                },
+            )
+    assert calls == []
+
+
 def test_measured_policy_abstains_on_low_volume_and_report_conflict():
     config = _config(impact=True)
     for total, summary, expected_reason in (

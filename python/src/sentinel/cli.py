@@ -16,6 +16,7 @@ from sentinel.graph import build_graph
 from sentinel.local_auth import operator_identity, workflow_token
 from sentinel.nodes.impact_policy import ImpactPolicy
 from sentinel.nodes.live_diagnosis import LiveDiagnosisPolicy
+from sentinel.nodes.live_model import LiveHypothesisModel
 from sentinel.state_ops import checkpoint_lock
 from sentinel.tools.diagnostic_mcp import MCPDiagnosticClient
 from sentinel.tools.diagnostics import (
@@ -44,11 +45,13 @@ def _read_only(
     *,
     impact_policy: ImpactPolicy | None = None,
     live_diagnosis_policy: LiveDiagnosisPolicy | None = None,
+    live_hypothesis_model: LiveHypothesisModel | None = None,
 ) -> dict:
     graph = build_graph(
         diagnostic_client=client,
         impact_policy=impact_policy,
         live_diagnosis_policy=live_diagnosis_policy,
+        live_hypothesis_model=live_hypothesis_model,
     )
     result = graph.invoke(
         _incident(args),
@@ -56,6 +59,9 @@ def _read_only(
             "configurable": {
                 "thread_id": str(uuid4()),
                 "investigation_mode": "simulated",
+                "live_model_mode": (
+                    "hypotheses" if live_hypothesis_model is not None else "off"
+                ),
             }
         },
     )
@@ -65,6 +71,7 @@ def _read_only(
         "severity_assessment": result.get("severity_assessment"),
         "hypothesis_assessments": result.get("hypothesis_assessments", []),
         "next_checks": result.get("next_checks", []),
+        "hypothesis_model_failure": result.get("hypothesis_model_failure"),
         "investigation_stop_reason": result["investigation_stop_reason"],
         "investigation_round": result["investigation_round"],
         "tool_call_count": result["tool_call_count"],
