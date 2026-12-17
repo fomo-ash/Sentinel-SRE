@@ -199,8 +199,12 @@ class ObservabilityClient:
         return data
 
     def _prom_value(self, query: str) -> tuple[float, datetime] | None:
+        # Prometheus returns instant-query timestamps at millisecond precision.
+        # Floor the requested time so its echoed sample stays inside the
+        # evidence window, whose end is the original microsecond timestamp.
+        query_time = math.floor(self.now.timestamp() * 1000) / 1000
         data = self._get(
-            self.prom, "/api/v1/query", {"query": query, "time": self.now.timestamp()}
+            self.prom, "/api/v1/query", {"query": query, "time": query_time}
         )
         result = data.get("data")
         if not isinstance(result, dict) or result.get("resultType") != "vector":

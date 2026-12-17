@@ -68,3 +68,4 @@
 - Write optional local JSONL workflow audit events and structured Go action events using a fixed set of fields. Retain completed checkpoints for 30 days and preserve pending or unresolved threads. Keep ledger deduplication records for the life of the installation and its restorable checkpoints.
 - Expose three read-only tools over MCP stdio with the optional v2 SDK. The client revalidates observation shape and identity and maps transport failures to the existing diagnostic categories. Operator decisions and execution use the authenticated workflow routes. [MCP setup](../README.md#use-read-only-mcp-diagnostics)
 
+- **Prometheus timestamp precision:** floor instant-query time to milliseconds before sending it to Prometheus, so the returned evaluation timestamp stays inside the metric evidence window. Continue rejecting older-than-configured and future samples. This changes only read validation, not severity or remediation.

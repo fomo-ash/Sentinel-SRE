@@ -167,6 +167,79 @@ def test_observability_client_rejects_bad_metric_read(problem):
     assert failure.value.category == ("stale" if problem == "stale" else "unavailable")
 
 
+@pytest.mark.parametrize(
+    ("sample_offset", "expected_category"), [(0, None), (0.01, "stale")]
+)
+def test_prometheus_millisecond_query_time_stays_in_window(
+    sample_offset, expected_category
+):
+    now = datetime(2026, 12, 16, 10, 0, 0, 600, tzinfo=UTC)
+
+    def respond(request):
+        assert request.url.path == "/api/v1/query"
+        query_time = float(request.url.params["time"])
+        assert query_time == now.timestamp() - 0.0006
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {},
+                            "value": [query_time + sample_offset, "1"],
+                        }
+                    ],
+                },
+            },
+        )
+
+    with ObservabilityClient(
+        _config(), transport=httpx.MockTransport(respond), now=now
+    ) as client:
+        if expected_category is None:
+            assert client.read("health", "diag-my-api", "my-api")["status"] == "healthy"
+        else:
+            with pytest.raises(DiagnosticReadError) as failure:
+                client.read("health", "diag-my-api", "my-api")
+            assert failure.value.category == expected_category
+
+
+def test_prometheus_millisecond_samples_validate_in_metric_window():
+    now = datetime(2026, 12, 16, 10, 0, 0, 600, tzinfo=UTC)
+    values = {"total_query": "100", "failed_query": "12", "latency_query": "1.9"}
+
+    def respond(request):
+        query = request.url.params["query"]
+        return httpx.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [
+                        {
+                            "metric": {},
+                            "value": [float(request.url.params["time"]), values[query]],
+                        }
+                    ],
+                },
+            },
+        )
+
+    with ObservabilityClient(
+        _config(), transport=httpx.MockTransport(respond), now=now
+    ) as client:
+        snapshot = client.read("metrics", "diag-my-api", "my-api")
+    assert len(snapshot["metrics"]) == 2
+    assert all(
+        datetime.fromisoformat(metric["sampled_at"].replace("Z", "+00:00"))
+        <= datetime.fromisoformat(metric["window_end"].replace("Z", "+00:00"))
+        for metric in snapshot["metrics"]
+    )
+
+
 def test_observability_config_requires_https_for_remote_origin():
     with pytest.raises(ValueError):
         ObservabilityConfig.model_validate(

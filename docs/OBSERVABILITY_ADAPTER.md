@@ -61,3 +61,5 @@ The ID must use the existing `diag-` namespace. This command makes read-only GET
 If a server accepts a Bearer token, put the token alone in a private file and pass `--prometheus-token-file` or `--loki-token-file`. Do not put tokens in the config file, incident description, or command line. The current adapter does not support every provider's authentication scheme. It does not query Grafana dashboards; it queries the underlying Prometheus and Loki APIs.
 
 Without `impact_policy`, severity still uses report wording. Without `diagnosis_policy`, deterministic diagnosis still uses the narrow synthetic database-login mechanism. This adapter does not authorize or execute remediation. Route-specific causal validation, additional authentication schemes, calibrated evaluation, and real-project recovery remain later work in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md).
+
+Sentinel floors the instant-query time to milliseconds before sending it to Prometheus. This keeps a returned evaluation timestamp inside the evidence window while preserving rejection of future samples.
