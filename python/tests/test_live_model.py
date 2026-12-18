@@ -83,6 +83,64 @@ def test_cross_incident_or_unknown_citations_are_rejected():
         assert result == {"hypothesis_model_failure": "invalid_output"}
 
 
+def test_healthy_named_dependency_is_recorded_as_contradicting_evidence():
+    state = _state()
+    state["evidence"].append(
+        {
+            "id": "diag-one:health:database",
+            "incident_id": "diag-one",
+            "service": "api",
+            "kind": "health",
+            "observation": "healthy: Dependency database health query returned 1.",
+        }
+    )
+    result = suggest_live_hypotheses(
+        state, FakeModel(_output(["diag-one:metric:error", "diag-one:log:timeout"]))
+    )
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert finding["contradicting_evidence_ids"] == ["diag-one:health:database"]
+
+
+def test_model_deduplicates_repeated_component_suggestions():
+    state = _state()
+    duplicate = _output(["diag-one:metric:error", "diag-one:log:timeout"])
+    duplicate["hypotheses"].append(
+        {**duplicate["hypotheses"][0], "cause": "Database connection may be slow."}
+    )
+    result = suggest_live_hypotheses(state, FakeModel(duplicate))
+    assert len(result["hypothesis_assessments"]) == 1
+    assert len(result["next_checks"]) == 1
+
+
+def test_named_dependency_collapses_different_wordings_and_checks():
+    state = _state()
+    state["evidence"].append(
+        {
+            "id": "diag-one:health:postgres",
+            "incident_id": "diag-one",
+            "service": "api",
+            "kind": "health",
+            "observation": "unhealthy: Dependency postgres health query returned 0.",
+        }
+    )
+    first = _output(["diag-one:health:postgres", "diag-one:log:timeout"])["hypotheses"][
+        0
+    ]
+    first["cause"] = "Postgres may be unavailable."
+    second = {
+        **first,
+        "cause": "Connections to Postgres may be failing.",
+        "next_check": {
+            "component": "database connections",
+            "kind": "logs",
+            "distinguishes": "Whether connection errors persist.",
+        },
+    }
+    result = suggest_live_hypotheses(state, FakeModel({"hypotheses": [first, second]}))
+    assert len(result["hypothesis_assessments"]) == 1
+
+
 def test_provider_failure_preserves_deterministic_suggestions():
     state = _state()
     state["hypothesis_assessments"] = [{"cause": "existing"}]

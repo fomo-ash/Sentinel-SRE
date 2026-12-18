@@ -1,13 +1,14 @@
 """Configured live reads feed validated graph evidence without writes."""
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
 from sentinel import app, cli
 from sentinel.graph import build_graph
+from sentinel.nodes.evaluate import _as_evidence
 from sentinel.tools.diagnostics import DiagnosticReadError
 from sentinel.tools.observability import (
     ObservabilityClient,
@@ -74,6 +75,8 @@ def _transport(
                 "failed_query": failed,
                 "latency_query": 1.9,
                 "cpu_query": cpu,
+                "redis_query": 0,
+                "postgres_query": 1,
             }
             query = request.url.params["query"]
             timestamp = NOW.timestamp() - (
@@ -165,6 +168,113 @@ def test_observability_client_rejects_bad_metric_read(problem):
         with pytest.raises(DiagnosticReadError) as failure:
             client.read("health", "diag-my-api", "my-api")
     assert failure.value.category == ("stale" if problem == "stale" else "unavailable")
+
+
+def test_named_dependency_health_is_cited_without_changing_overall_status():
+    config = ObservabilityConfig.model_validate(
+        {
+            **_config().model_dump(),
+            "dependency_health_queries": {
+                "redis": "redis_query",
+                "postgres": "postgres_query",
+            },
+        }
+    )
+    transport, calls = _transport()
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        result = client.read("health", "diag-my-api", "my-api")
+    assert result["status"] == "healthy"
+    assert [(item["id"], item["status"]) for item in result["checks"]] == [
+        ("availability", "healthy"),
+        ("postgres", "healthy"),
+        ("redis", "unhealthy"),
+    ]
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "missing"])
+def test_dependency_query_failure_keeps_primary_health(failure):
+    config = ObservabilityConfig.model_validate(
+        {
+            **_config().model_dump(),
+            "dependency_health_queries": {"redis": "redis_query"},
+        }
+    )
+    base, _ = _transport()
+
+    def respond(request):
+        if request.url.params["query"] == "redis_query":
+            if failure == "unavailable":
+                return httpx.Response(503)
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "data": {"resultType": "vector", "result": []},
+                },
+            )
+        return base.handle_request(request)
+
+    with ObservabilityClient(
+        config, transport=httpx.MockTransport(respond), now=NOW
+    ) as client:
+        result = client.read("health", "diag-my-api", "my-api")
+    assert result["status"] == "healthy"
+    assert result["checks"][1]["status"] == "unknown"
+    if failure == "unavailable":
+        assert "unavailable" in result["quality_notes"][0]
+    else:
+        assert "no sample" in result["quality_notes"][0]
+
+
+def test_dependency_evidence_uses_its_own_sample_time():
+    config = ObservabilityConfig.model_validate(
+        {
+            **_config().model_dump(),
+            "dependency_health_queries": {"redis": "redis_query"},
+        }
+    )
+    base, _ = _transport()
+
+    def respond(request):
+        if request.url.params["query"] == "redis_query":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [
+                            {
+                                "metric": {},
+                                "value": [
+                                    (NOW - timedelta(seconds=5)).timestamp(),
+                                    "0",
+                                ],
+                            }
+                        ],
+                    },
+                },
+            )
+        return base.handle_request(request)
+
+    with ObservabilityClient(
+        config, transport=httpx.MockTransport(respond), now=NOW
+    ) as client:
+        result = client.read("health", "diag-my-api", "my-api")
+    evidence = _as_evidence(
+        {"pending_check": {"kind": "health"}, "diagnostic_result": result}
+    )
+    redis = next(item for item in evidence if item["id"].endswith(":health:redis"))
+    assert redis["observed_at"] == "2026-12-16T09:59:55Z"
+
+
+@pytest.mark.parametrize("name", ["availability", "../redis", "REDIS"])
+def test_dependency_health_query_names_are_bounded(name):
+    with pytest.raises(ValueError):
+        ObservabilityConfig.model_validate(
+            {**_config().model_dump(), "dependency_health_queries": {name: "up"}}
+        )
 
 
 @pytest.mark.parametrize(

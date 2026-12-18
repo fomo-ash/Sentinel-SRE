@@ -56,8 +56,8 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                     )
                 ),
                 "observed_at": (
-                    item.get("sampled_at", observed_at)
-                    if kind == "metrics"
+                    item.get("sampled_at") or observed_at
+                    if kind in ("health", "metrics")
                     else item["timestamp"]
                     if kind == "logs" and result.get("source_type") == "observability"
                     else observed_at

@@ -41,6 +41,14 @@ class _HealthCheck(_StrictModel):
     id: str = Field(min_length=1, max_length=64, pattern=_OBSERVATION_ID)
     status: Literal["healthy", "degraded", "unhealthy", "unknown"]
     detail: str = Field(min_length=1, max_length=256)
+    sampled_at: str | None = None
+
+    @field_validator("sampled_at")
+    @classmethod
+    def valid_sample_time(cls, value: str | None) -> str | None:
+        if value is not None:
+            _parse_time(value)
+        return value
 
 
 class _Metric(_StrictModel):
