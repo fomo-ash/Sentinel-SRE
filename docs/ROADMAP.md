@@ -100,3 +100,7 @@ The evidence reliability phase adds opt-in strict range-selector checks for conf
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)
 
 The Imagica/CloudPix Docker pilot exposed Prometheus millisecond timestamp rounding; the live adapter now floors query time to that precision and has regression coverage. The local pilot uses isolated containers and read-only Sentinel analysis.
+
+The live adapter now accepts optional named dependency health queries and emits separate cited checks with source sample times. A failed dependency query does not erase primary health evidence. Model suggestions record matching healthy checks as contradictions and collapse repeated mentions of one configured dependency. Broader semantic deduplication, causal proof, and representative evaluation remain open.
+
+A generic offline evaluator now compares optional model suggestions on frozen live reports with separate component labels, abstention, failure, and latency output. It does not measure semantic cause correctness or establish generalization. Independently reviewed, representative cases remain required. [Evaluation guide](LIVE_EVALUATION.md)

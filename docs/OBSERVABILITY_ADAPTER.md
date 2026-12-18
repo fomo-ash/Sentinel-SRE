@@ -63,3 +63,7 @@ If a server accepts a Bearer token, put the token alone in a private file and pa
 Without `impact_policy`, severity still uses report wording. Without `diagnosis_policy`, deterministic diagnosis still uses the narrow synthetic database-login mechanism. This adapter does not authorize or execute remediation. Route-specific causal validation, additional authentication schemes, calibrated evaluation, and real-project recovery remain later work in [NEXT_DIAGNOSTICS_PLAN.md](NEXT_DIAGNOSTICS_PLAN.md).
 
 Sentinel floors the instant-query time to milliseconds before sending it to Prometheus. This keeps a returned evaluation timestamp inside the evidence window while preserving rejection of future samples.
+
+### Optional named dependency health
+
+Set `dependency_health_queries` to a map of up to ten lowercase dependency names and fixed PromQL instant queries, for example `{"redis":"cloudpix_dependency_ready{dependency=\"redis\"}"}`. Each query must return one numeric vector sample. Sentinel adds a named health check with its own cited evidence ID and source sample time. Missing or failed dependency queries become `unknown` checks with a quality note; the primary health read remains available. Configured query text never comes from incident content. A healthy dependency check can be cited as contradictory evidence against a model suggestion naming that dependency. Suggestions naming the same configured dependency, or using the same next-check component, are reduced to one. This lexical deduplication may hide distinct mechanisms and is not causal proof.

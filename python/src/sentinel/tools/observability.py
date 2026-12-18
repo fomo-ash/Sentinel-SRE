@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,9 @@ class ObservabilityConfig(BaseModel):
     prometheus_url: str
     loki_url: str
     health_query: str = Field(min_length=1, max_length=1000)
+    dependency_health_queries: dict[str, str] = Field(
+        default_factory=dict, max_length=10
+    )
     total_requests_query: str = Field(min_length=1, max_length=1000)
     failed_requests_query: str = Field(min_length=1, max_length=1000)
     latency_p95_query: str = Field(min_length=1, max_length=1000)
@@ -69,6 +73,19 @@ class ObservabilityConfig(BaseModel):
     @classmethod
     def valid_origin(cls, value: str) -> str:
         return _origin(value)
+
+    @field_validator("dependency_health_queries")
+    @classmethod
+    def valid_dependency_queries(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, query in value.items():
+            if (
+                not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name)
+                or name == "availability"
+                or not query.strip()
+                or len(query) > 1000
+            ):
+                raise ValueError("invalid dependency health query")
+        return value
 
     @model_validator(mode="after")
     def matching_policy_window(self) -> "ObservabilityConfig":
@@ -261,16 +278,51 @@ class ObservabilityClient:
                 value, sample_time = measurement
                 base["observed_at"] = sample_time.isoformat().replace("+00:00", "Z")
                 status = "healthy" if value >= 1 else "unhealthy"
+                checks = [
+                    {
+                        "id": "availability",
+                        "status": status,
+                        "detail": f"Configured health query returned {value:g}.",
+                        "sampled_at": base["observed_at"],
+                    }
+                ]
+                quality_notes = []
+                for name, query in sorted(
+                    self.config.dependency_health_queries.items()
+                ):
+                    failed = False
+                    try:
+                        dependency = self._prom_value(query)
+                    except DiagnosticReadError as exc:
+                        dependency = None
+                        failed = True
+                        quality_notes.append(
+                            f"Dependency {name} health query failed: {exc.category}."
+                        )
+                    if dependency is None:
+                        check_status = "unknown"
+                        detail = f"Dependency {name} health measurement unavailable."
+                        if not failed:
+                            quality_notes.append(
+                                f"Dependency {name} health query returned no sample."
+                            )
+                    else:
+                        check_status = "healthy" if dependency[0] >= 1 else "unhealthy"
+                        detail = (
+                            f"Dependency {name} health query returned "
+                            f"{dependency[0]:g}."
+                        )
+                    check = {"id": name, "status": check_status, "detail": detail}
+                    if dependency is not None:
+                        check["sampled_at"] = (
+                            dependency[1].isoformat().replace("+00:00", "Z")
+                        )
+                    checks.append(check)
                 data = {
                     **base,
                     "status": status,
-                    "checks": [
-                        {
-                            "id": "availability",
-                            "status": status,
-                            "detail": f"Configured health query returned {value:g}.",
-                        }
-                    ],
+                    "checks": checks,
+                    "quality_notes": quality_notes,
                 }
         elif kind == "metrics":
             total_measurement = self._prom_value(self.config.total_requests_query)
