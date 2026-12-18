@@ -1,6 +1,7 @@
 """Score optional live suggestions against labels kept outside model input."""
 
 import argparse
+import hashlib
 import json
 import re
 import time
@@ -71,7 +72,9 @@ def load_cases(directory: Path) -> list[tuple[dict, dict]]:
             or not isinstance(baseline, list)
             or len(baseline) > 3
             or any(
-                not isinstance(item, dict) or item.get("source") == "model"
+                not isinstance(item, dict)
+                or not isinstance(item.get("cause"), str)
+                or item.get("source") == "model"
                 for item in baseline
             )
             or not isinstance(report.get("next_checks", []), list)
@@ -105,6 +108,33 @@ def load_cases(directory: Path) -> list[tuple[dict, dict]]:
     return cases
 
 
+def _candidates(
+    case_id: str, source: str, assessments: list[dict], checks: list[dict]
+) -> list[dict]:
+    candidates = []
+    for index, assessment in enumerate(assessments):
+        cause = assessment["cause"]
+        digest = hashlib.sha256(
+            json.dumps([case_id, source, index, cause]).encode("utf-8")
+        ).hexdigest()[:20]
+        candidates.append(
+            {
+                "candidate_id": digest,
+                "source": source,
+                "cause": cause,
+                "status": assessment.get("status"),
+                "supporting_evidence_ids": assessment.get(
+                    "supporting_evidence_ids", []
+                ),
+                "contradicting_evidence_ids": assessment.get(
+                    "contradicting_evidence_ids", []
+                ),
+                "next_check": checks[index] if index < len(checks) else None,
+            }
+        )
+    return candidates
+
+
 def evaluate(directory: Path, model: LiveHypothesisModel) -> list[dict]:
     rows = []
     cases = load_cases(directory)
@@ -125,11 +155,22 @@ def evaluate(directory: Path, model: LiveHypothesisModel) -> list[dict]:
         added = result.get("hypothesis_assessments", [])[
             len(state["hypothesis_assessments"]) :
         ]
+        new_checks = result.get("next_checks", [])[len(state["next_checks"]) :]
+        candidates = [
+            *_candidates(
+                label["case_id"],
+                "baseline",
+                state["hypothesis_assessments"],
+                state["next_checks"],
+            ),
+            *_candidates(label["case_id"], "model", added, new_checks),
+        ]
         text = " ".join(item["cause"] for item in added).casefold()
         expected = label["expected_components"]
         rows.append(
             {
                 "case_id": label["case_id"],
+                "candidates": candidates,
                 "expected_components": expected,
                 "mentioned_components": [
                     name
