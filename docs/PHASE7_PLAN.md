@@ -1,6 +1,6 @@
 # Phase 7 implementation plan
 
-Phase 7 is in release review. SQLite supplies approval-only and durable execution modes with OS-account ownership. The Go mock service supports durable receipts, and MCP exposes read-only diagnostics. [Release review](../python/evaluation/PHASE7_REVIEW.md)
+Phase 7 passed its local synthetic release gate on 2026-12-19. SQLite supplies approval-only and durable execution modes with OS-account ownership. The Go mock service supports durable receipts, and MCP exposes read-only diagnostics. [Release review](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check)
 
 ## Close Phase 6 acceptance
 
@@ -60,12 +60,12 @@ The Go service supports an opt-in durable ledger. The CLI and programmatic recov
 - Walk through pause and restart, rejection, human approval followed by lost-response reconciliation, failed verification, and a read-only MCP investigation. Document how to inspect and resume a thread, recover from store failures, and return to the in-memory read-only workflow. Preserve durable records during rollback and disable mutations if their ledger is unavailable.
 - **Done when** the review shows zero effects before approval and after rejection, one effect across replay of an approved action, and a distinct failure or unknown result whenever execution or verification cannot be proved. The release target is the local synthetic system.
 
-## Remaining work as of 2026-12-15
+## Release checklist (updated 2026-12-19)
 
 - [x] **Phase 6 acceptance.** The operator's fresh `diag-db-auth` report matched the independent receipt and restored health reads. [Phase 6 review](../python/evaluation/PHASE6_REVIEW.md)
 - [x] **1. SQLite checkpoints.** Tests cover pause, inspect, same-thread rejection, an unknown thread, a competing decision, unavailable or corrupt storage, and incompatible workflow versions. Account-scoped storage is part of Task 3. [CLI tests](../python/tests/test_cli.py)
 - [x] **2. Mock action recovery.** The integration tests exercise real Python and Go process restarts with a disposable loopback service and a fixture decision recorded by the graph. They cover exit before dispatch, a committed action with a lost response, exit before verification, an unavailable or replaced ledger, terminal replay, and conflicting approval reuse. [Recovery integration tests](../python/tests/test_recovery_integration.py)
-- [ ] **3. Access control.** Account-private state, thread ownership, OS-bound decisions, and service credentials are implemented. The human-operated durable approval trace remains part of release acceptance. [Local setup](../README.md#configure-local-workflow-authorization)
+- [x] **3. Access control.** Account-private state, thread ownership, OS-bound decisions, and service credentials are implemented. The 2026-12-19 user-approved durable walkthrough recorded the decision before the synthetic action. [Release review](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check)
 - [x] **4. Telemetry and retention.** Workflow and mock service events correlate by action ID. Checkpoint cleanup previews completed threads older than 30 days, preserves pending or unresolved threads, and keeps ledger deduplication data available for replay. [Operator guide](../README.md#audit-and-retain-local-reviews)
 - [x] **5. Read-only MCP.** The local stdio server and client pass discovery, direct fixture and investigation parity, malformed results, timeout and retry budget, and subprocess exit tests. [MCP setup](../README.md#use-read-only-mcp-diagnostics)
-- [ ] **6. Release acceptance.** The review records automated coverage and the live pre-approval check. The human-operated lost-response recovery trace completes the release gate. [Release review](../python/evaluation/PHASE7_REVIEW.md)
+- [x] **6. Release acceptance.** The review records automated coverage, the user-approved synthetic action, the dropped response, same-ledger recovery after a Go restart, fresh health verification, and terminal replay rejection. [Release review](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check)

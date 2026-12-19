@@ -4,6 +4,8 @@ Sentinel is a local incident investigation and recovery simulator for SRE traine
 
 The MIT-licensed alpha is `0.1.0a1`. Native wheels bundle the Go mock service. The default demo runs locally with deterministic policies and needs no model credentials. Optional GenAI is available through the Python API and as read-only live hypothesis suggestions in `sentinel observe`; historical retrieval is available through the Python API.
 
+For phase-by-phase implementation evidence and remaining gates, see the [phase index](docs/PHASE_INDEX.md). The [benchmark review](docs/BENCHMARK.md) separates measured pilot results from general performance claims.
+
 ## Contents
 
 - [Install and run](#install-and-run)
@@ -516,7 +518,7 @@ The packaging workflow installs each built wheel outside the checkout and checks
 
 The package revision passed 327 local Python tests. The Windows and Linux package jobs passed native builds, clean installation and demo checks, Python contracts, and Go race tests. Cross-platform build and publication details are tracked in the alpha guide.
 
-The model comparisons use small synthetic datasets. All diagnosis comparison arms missed the alternate supported authentication challenge. Model diagnosis remains optional, and broader diagnosis quality needs further evaluation. Phase 6's human-operated local approval is accepted. Phase 7's durable human approval and lost-response walkthrough remains a separate acceptance item.
+The model comparisons use small synthetic datasets. All diagnosis comparison arms missed the alternate supported authentication challenge. Model diagnosis remains optional, and broader diagnosis quality needs further evaluation. Phases 6 and 7 passed their local synthetic approval and lost-response acceptance checks. The [Phase 7 trace](python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check) does not establish production remediation safety.
 
 Production observability connectors, automatic application discovery, shared operators, scenario import tooling, and additional diagnosis and action coverage are future work. Each action integration needs its own approval, recovery, and verification contract.
 

@@ -1,6 +1,6 @@
 # Sentinel implementation roadmap
 
-Each phase is a separate reviewable change. Phases 0–5 are implemented. Phases 2, 3, and 5 were evaluated on small synthetic sets, and their model and retrieval routes remain opt-in. The Phase 4 diagnostic loop passed its local fixture review. The Phase 5 held-out comparison exposed a supported-cause miss. Phase 6 passed acceptance for the local synthetic workflow. Phase 7 is in progress. See [STATUS.md](STATUS.md) for the current checklist, [PHASE4_5_PLAN.md](PHASE4_5_PLAN.md) for detailed Phase 4–5 work and acceptance gates, [PHASE2_IMPLEMENTATION.md](PHASE2_IMPLEMENTATION.md) for function details, and the [Phase 2](../python/evaluation/PHASE2_REVIEW.md), [Phase 3](../python/evaluation/PHASE3_REVIEW.md), [Phase 4](../python/evaluation/PHASE4_REVIEW.md), and [Phase 5](../python/evaluation/PHASE5_REVIEW.md) reviews for measured results and limits. Use fixed synthetic fixtures and record measured results before claiming improvements.
+Each phase is a separate reviewable change. Phases 0–7 passed their local or synthetic acceptance checks, including a recorded human-approved Phase 7 lost-response recovery trace. Phases 8–18 added read-only project adapters, evidence quality, optional live suggestions, review, and benchmarking; these do not establish general diagnosis accuracy. See the [phase index](PHASE_INDEX.md) for a current phase-by-phase map and open gates, [STATUS.md](STATUS.md) for the detailed checklist, and [BENCHMARK.md](BENCHMARK.md) for measured results and claim limits.
 
 ## Phase 0 — Foundation (complete)
 

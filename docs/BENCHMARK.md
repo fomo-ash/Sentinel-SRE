@@ -31,3 +31,13 @@ The model route was slower on all three paired cases and did not improve diagnos
 5. Keep one independently reviewed held-out set untouched until the implementation is frozen. A claim such as “X% faster” or “Y% more useful findings” needs that set, an explicit comparator, denominators, uncertainty, and disclosure of failures. Current synthetic and controlled pilot numbers do not meet this gate.
 
 The seven-case CloudPix/Tcs-day controlled packet is a useful workflow pilot. It is small, includes repeated dependency fault types, and has incomplete independent grading; it cannot serve as the representative held-out set. The [local-source measurement](LOCAL_SOURCES_REVIEW.md) covers two health states and measures adapter reliability, not investigation accuracy. Published package performance and manual investigation time remain unmeasured.
+
+## Controlled CloudPix/Tcs-day pilot
+
+The private frozen reports, labels, model results, and user review draft are under `sentinel-case-set-v1-2026-12-19` in the local temporary directory. They are not included in the package or repository because the reports contain project evidence. From the repository root, with `python/` and `python/src/` on `PYTHONPATH`, run `python python/evaluation/summarize_reviewed_pilot.py <case-directory> <results.jsonl> <reviews-draft.jsonl>`. The summarizer uses the strict blinded-review scorer; latency comes from the existing model-suggestion evaluator.
+
+On 2026-12-19, the draft recorded **6 confirmed outcomes and 1 uncertain recovered state**. The six confirmed cases contained five model suggestions: **1 supported, 4 plausible, 0 unsupported**, and **5/5 next checks graded useful** by the user. The model abstained on the two confirmed healthy cases. No confirmed case had a model failure. The deterministic live route supplied zero candidates in this packet. These are graded suggestions, not proven root causes. Reviewer independence has not been verified, and the recovered case is excluded from cause and check counts.
+
+The private `results.jsonl` SHA-256 is `690579877af0873b1de1a3d1c84c1053636ba17d4b68af2982ffddf3aca9b0a5`; the user `reviews-draft.jsonl` SHA-256 is `cc995bdff7cf93ffe94491b6472d58aed81a91f460ba74e03f01a97da1efc96f`. The packet's `frozen-sha256.json` records the input report hashes.
+
+Across **all seven model calls**, including the uncertain case, model-suggestion latency was **3,533.83 ms median** and **4,775.83 ms nearest-rank p95**. This excludes diagnostic reads and graph time, so it must not be compared directly with the Phase 5 end-to-end latencies above. There is no manual-investigation timing or representative accuracy estimate for these projects.
