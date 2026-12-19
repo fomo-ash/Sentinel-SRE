@@ -15,6 +15,7 @@ from sentinel import cli
 from sentinel.local_auth import initialize_state
 from sentinel.tools.api_probe import probe_api
 from sentinel.tools.diagnostics import DiagnosticReadError, HTTPDiagnosticClient
+from sentinel.tools.local_sources import LocalSourceClient, load_local_source_config
 from sentinel.tools.observability import ObservabilityClient, load_observability_config
 from sentinel.tools.snapshot_files import SnapshotDirectoryClient
 
@@ -263,6 +264,24 @@ def _analyze(args) -> int:
     return 0
 
 
+def _inspect(args) -> int:
+    arguments = argparse.Namespace(
+        id=args.id, service=args.service, summary=args.summary
+    )
+    config, config_dir = load_local_source_config(args.config)
+    if config.service != args.service:
+        raise ValueError("Configured service does not match --service")
+    model = None
+    if args.model_hypotheses:
+        from sentinel.openai_live_model import create_openai_live_model
+
+        model = create_openai_live_model()
+    with LocalSourceClient(config, config_dir) as client:
+        report = cli._read_only(arguments, client, live_hypothesis_model=model)
+    _print_report(report, args.format)
+    return 0
+
+
 def _observe(args) -> int:
     arguments = argparse.Namespace(
         id=args.id, service=args.service, summary=args.summary
@@ -332,6 +351,19 @@ def main(argv: list[str] | None = None) -> int:
     analyze.add_argument("--service", required=True)
     analyze.add_argument("--summary", required=True)
     analyze.add_argument("--format", choices=("text", "json"), default="text")
+    inspect = commands.add_parser(
+        "inspect", help="Investigate a configured local health API and optional sources"
+    )
+    inspect.add_argument("--config", type=Path, required=True)
+    inspect.add_argument("--id", required=True)
+    inspect.add_argument("--service", required=True)
+    inspect.add_argument("--summary", required=True)
+    inspect.add_argument("--format", choices=("text", "json"), default="text")
+    inspect.add_argument(
+        "--model-hypotheses",
+        action="store_true",
+        help="Suggest cited, read-only hypotheses using your configured OpenAI key",
+    )
     observe = commands.add_parser(
         "observe", help="Investigate configured Prometheus and Loki data (read-only)"
     )
@@ -373,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
             return _demo(args)
         elif args.command == "analyze":
             return _analyze(args)
+        elif args.command == "inspect":
+            return _inspect(args)
         elif args.command == "observe":
             return _observe(args)
         elif args.command == "probe":

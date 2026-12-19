@@ -46,12 +46,16 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                     f"file:{kind}.json#{items_key}/{item['id']}"
                     if result.get("source_type") == "snapshot"
                     else (
-                        f"{'loki' if kind == 'logs' else 'prometheus'}:"
-                        f"{kind}/{item['id']}"
-                        if result.get("source_type") == "observability"
+                        f"local:{kind}/{item['id']}"
+                        if result.get("source_type") == "local"
                         else (
-                            f"GET /incidents/{incident_id}/{kind}"
-                            f"#{items_key}/{item['id']}"
+                            f"{'loki' if kind == 'logs' else 'prometheus'}:"
+                            f"{kind}/{item['id']}"
+                            if result.get("source_type") == "observability"
+                            else (
+                                f"GET /incidents/{incident_id}/{kind}"
+                                f"#{items_key}/{item['id']}"
+                            )
                         )
                     )
                 ),
@@ -59,7 +63,8 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                     item.get("sampled_at") or observed_at
                     if kind in ("health", "metrics")
                     else item["timestamp"]
-                    if kind == "logs" and result.get("source_type") == "observability"
+                    if kind == "logs"
+                    and result.get("source_type") in ("observability", "local")
                     else observed_at
                 ),
                 "observation": observation[:320],
@@ -80,7 +85,7 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                         }
                     }
                     if kind == "metrics"
-                    and result.get("source_type") == "observability"
+                    and result.get("source_type") in ("observability", "local")
                     else {}
                 ),
                 **(
@@ -90,7 +95,8 @@ def _as_evidence(state: InvestigationState) -> list[Evidence]:
                             "message": item["message"],
                         }
                     }
-                    if kind == "logs" and result.get("source_type") == "observability"
+                    if kind == "logs"
+                    and result.get("source_type") in ("observability", "local")
                     else {}
                 ),
             }

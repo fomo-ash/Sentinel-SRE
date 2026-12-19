@@ -359,12 +359,14 @@ def build_graph(
 
     def investigation_route(state: InvestigationState, config: RunnableConfig) -> str:
         if route_live_model(state, config) == "hypotheses":
-            if live_diagnosis_policy is None or live_hypothesis_model is None:
-                raise ValueError("Model hypotheses require live diagnosis and a model")
+            if live_hypothesis_model is None:
+                raise ValueError("Model hypotheses require an injected model")
             if route_remediation_mode(config) != "off":
                 raise ValueError("Model hypotheses are read-only")
             if route_diagnosis(state, config) != "deterministic":
-                raise ValueError("Model hypotheses require deterministic live diagnosis")
+                raise ValueError(
+                    "Model hypotheses require deterministic live diagnosis"
+                )
         return route_investigation(
             state,
             config,
@@ -397,6 +399,7 @@ def build_graph(
             "diagnose_live",
             lambda state: diagnose_live(state, impact_policy, live_diagnosis_policy),
         )
+    if live_diagnosis_policy is not None or live_hypothesis_model is not None:
         workflow.add_node(
             "model_live_hypotheses",
             lambda state: suggest_live_hypotheses(state, live_hypothesis_model),
@@ -489,10 +492,29 @@ def build_graph(
                 "simulated": "propose_remediation",
             },
         )
+    if live_diagnosis_policy is None and live_hypothesis_model is not None:
+        workflow.add_conditional_edges(
+            "diagnose_baseline",
+            route_after_live,
+            {
+                "off": END,
+                "hypotheses": "model_live_hypotheses",
+                "proposal": "propose_remediation",
+                "approval": "propose_remediation",
+                "simulated": "propose_remediation",
+            },
+        )
     for diagnosis_node in (
-        "model_live_hypotheses"
-        if live_diagnosis_policy is not None
-        else "diagnose_baseline",
+        *(
+            ["model_live_hypotheses"]
+            if live_diagnosis_policy is not None or live_hypothesis_model is not None
+            else []
+        ),
+        *(
+            ["diagnose_baseline"]
+            if live_diagnosis_policy is None and live_hypothesis_model is None
+            else []
+        ),
         "llm_diagnose",
     ):
         workflow.add_conditional_edges(
