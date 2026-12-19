@@ -2,6 +2,8 @@
 
 The first public package is `sentinel-sre` version `0.1.0a1`, licensed under MIT. Its audience is SRE trainees, platform teams running drills, and developers evaluating incident workflows.
 
+The platform and publication notes below are the recorded packaging checkpoint at commit `1e62ce1`, not a live CI or PyPI status. Recheck all platform jobs and publication prerequisites on the release commit before publishing. The current work and open gates are in the [phase index](PHASE_INDEX.md).
+
 ## Included behavior
 
 `sentinel doctor` checks the installed mock executable and a real diagnostic read. `sentinel scenarios` lists the embedded fixtures. `sentinel demo` starts a disposable local service and prints an investigation. `sentinel demo --format json` exports the report. `sentinel demo --remediate` collects an interactive decision for the allowlisted synthetic action. The demo state and process are removed when it exits. Durable exercises use `sentinel investigate` with the existing checkpoint options and private local state.
