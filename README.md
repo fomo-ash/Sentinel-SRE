@@ -311,6 +311,7 @@ The baseline has limited phrase coverage and may return `unknown`. This example 
 | Classify incident reports | Import the graph and supply report facts. Optional model mode needs a configured provider. |
 | Rehearse an existing scenario | Run a demo fixture with a report summary relevant to your exercise. Observations remain the selected synthetic fixture. |
 | Investigate exported application health, metrics, and logs | Export three JSON files and run `sentinel analyze`; see the [snapshot adapter guide](docs/PROJECT_SNAPSHOT_ADAPTER.md). |
+| Investigate a local API without Prometheus/Loki | Configure a loopback health JSON URL and optional metrics or JSONL logs for `sentinel inspect`; see the [local-source guide](docs/LOCAL_SOURCES.md). |
 | Investigate other live monitoring systems | Implement a `DiagnosticClient` adapter or a local HTTP facade that returns the required observation contracts. |
 | Investigate Prometheus and Loki data | Configure the [observability adapter](docs/OBSERVABILITY_ADAPTER.md) and run `sentinel observe`. |
 | Add custom simulation scenarios | Extend Go fixtures and validate their matching incident and service IDs. The alpha ships the six listed fixtures. |
@@ -318,6 +319,8 @@ The baseline has limited phrase coverage and may return `unknown`. This example 
 | Execute actions against another service | Design an explicit action contract, approval binding, idempotency, credentials, and verification policy, with failure and recovery tests. |
 
 The shipped snapshot adapter uses the same graph and validates the exported observations. From the `python` directory, run `sentinel analyze --snapshot-dir C:\path\to\snapshots --id diag-my-api --service my-api --summary "API requests are slow"`. See the [snapshot format and example](docs/PROJECT_SNAPSHOT_ADAPTER.md). This command performs only diagnostic reads.
+
+For a local service with a JSON health route but no Prometheus or Loki, run `sentinel inspect --config C:\path\to\local-sources.json --id diag-my-api --service my-api --summary "Check readiness"`. Optional JSON metrics and JSONL logs add evidence; absent sources remain explicit. The [local-source guide](docs/LOCAL_SOURCES.md) includes a Tcs-day example and the read-only limits. Add `--model-hypotheses` only when you want to send the current evidence to your configured model.
 
 For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
 

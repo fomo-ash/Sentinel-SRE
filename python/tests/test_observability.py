@@ -525,7 +525,7 @@ def test_live_model_missing_adapter_fails_before_reads():
             impact_policy=config.impact_policy,
             live_diagnosis_policy=config.diagnosis_policy,
         )
-        with pytest.raises(ValueError, match="require live diagnosis and a model"):
+        with pytest.raises(ValueError, match="require an injected model"):
             graph.invoke(
                 {
                     "incident": {

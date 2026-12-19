@@ -159,7 +159,7 @@ class _Snapshot(_StrictModel):
     incident_id: str = Field(pattern=_INCIDENT_ID.pattern)
     service: str = Field(min_length=1, max_length=64)
     observed_at: str
-    source_type: Literal["snapshot", "observability"] | None = None
+    source_type: Literal["snapshot", "observability", "local"] | None = None
     quality_notes: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
         default_factory=list, max_length=10
     )
