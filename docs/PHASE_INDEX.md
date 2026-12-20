@@ -1,6 +1,6 @@
 # Sentinel phase index
 
-Updated 2026-12-19. This index separates implemented code, measured acceptance, and remaining gates. A completed local or synthetic phase does not establish production diagnosis quality. [Roadmap](ROADMAP.md) records design and scope; [decisions](DECISIONS.md) records architecture and safety boundaries; [status](STATUS.md) retains the detailed historical checklist.
+Updated 2026-12-20. This index separates implemented code, measured acceptance, and remaining gates. A completed local or synthetic phase does not establish production diagnosis quality. [Roadmap](ROADMAP.md) records design and scope; [decisions](DECISIONS.md) records architecture and safety boundaries; [status](STATUS.md) retains the detailed historical checklist.
 
 | Phase | Deliverable | Evidence and current state |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ Updated 2026-12-19. This index separates implemented code, measured acceptance, 
 | 17 | Local health, JSON metrics, and JSONL sources | [Setup](LOCAL_SOURCES.md), [measurement](LOCAL_SOURCES_REVIEW.md); implemented, two-state pilot only |
 | 18 | Paired investigation benchmark summary | [Protocol and synthetic results](BENCHMARK.md); implemented; no general improvement claim |
 | 19 | Reviewed local pilot and release evidence | [Pilot summary](BENCHMARK.md#controlled-cloudpixtcs-day-pilot), [release trace](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check); local pilot and synthetic release gate complete |
+| 20 | Inspectable live hypothesis reasoning and reusable skill | [Live adapter](OBSERVABILITY_ADAPTER.md), [skill](../skills/sentinel-investigate/SKILL.md); local checks implemented, real cause quality remains unverified |
 
 ## Remaining gates
 

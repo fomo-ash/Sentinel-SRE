@@ -27,12 +27,24 @@ def _state():
                 "incident_id": "diag-one",
                 "service": "api",
                 "kind": "metric",
+                "observed_at": "2026-12-19T00:04:00Z",
+                "measurement": {
+                    "name": "http_error_ratio",
+                    "value": 0.2,
+                    "window_start": "2026-12-19T00:00:00Z",
+                    "window_end": "2026-12-19T00:05:00Z",
+                },
             },
             {
                 "id": "diag-one:log:timeout",
                 "incident_id": "diag-one",
                 "service": "api",
                 "kind": "log",
+                "observed_at": "2026-12-19T00:03:00Z",
+                "log_detail": {
+                    "component": "database",
+                    "message": "connection timed out",
+                },
             },
             {
                 "id": "diag-other:log:timeout",
@@ -45,6 +57,12 @@ def _state():
         "next_checks": [],
         "diagnosis": {"status": "inconclusive"},
         "final_severity": "unknown",
+        "severity_assessment": {
+            "reason": "measured_threshold",
+            "evidence_ids": ["diag-one:metric:error"],
+            "trigger_evidence_ids": ["diag-one:metric:error"],
+            "triggers": ["error ratio 0.2 >= sev2 0.05"],
+        },
     }
 
 
@@ -52,7 +70,7 @@ def _output(ids):
     return {
         "hypotheses": [
             {
-                "cause": "A dependency could be timing out.",
+                "cause": "Database connections could be timing out.",
                 "supporting_evidence_ids": ids,
                 "next_check": {
                     "component": "database",
@@ -70,7 +88,10 @@ def test_model_suggestions_cite_current_evidence_without_changing_diagnosis():
     result = suggest_live_hypotheses(state, model)
     assert result["hypothesis_assessments"][0]["status"] == "plausible"
     assert result["hypothesis_assessments"][0]["source"] == "model"
+    assert result["hypothesis_assessments"][0]["reasoning"]
+    assert result["hypothesis_assessments"][0]["missing_evidence"] == []
     assert result["next_checks"][0]["read"] == "health"
+    assert result["hypothesis_assessments"][0]["next_check"] == result["next_checks"][0]
     assert "diagnosis" not in result
     assert "final_severity" not in result
     assert "action_proposal" not in result
@@ -100,6 +121,59 @@ def test_healthy_named_dependency_is_recorded_as_contradicting_evidence():
     finding = result["hypothesis_assessments"][0]
     assert finding["status"] == "insufficient_evidence"
     assert finding["contradicting_evidence_ids"] == ["diag-one:health:database"]
+
+
+def test_unrelated_or_unaligned_citations_cannot_be_plausible():
+    unrelated = _state()
+    unrelated["evidence"][1]["log_detail"]["component"] = "email"
+    result = suggest_live_hypotheses(
+        unrelated, FakeModel(_output(["diag-one:metric:error", "diag-one:log:timeout"]))
+    )
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert any("named component" in item for item in finding["missing_evidence"])
+
+    unaligned = _state()
+    unaligned["evidence"][1]["observed_at"] = "2026-12-19T00:09:00Z"
+    result = suggest_live_hypotheses(
+        unaligned, FakeModel(_output(["diag-one:metric:error", "diag-one:log:timeout"]))
+    )
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert any("inside" in item for item in finding["missing_evidence"])
+
+
+def test_metric_without_measured_threshold_cannot_make_model_cause_plausible():
+    state = _state()
+    state["severity_assessment"]["reason"] = "insufficient_measured_evidence"
+    result = suggest_live_hypotheses(
+        state, FakeModel(_output(["diag-one:metric:error", "diag-one:log:timeout"]))
+    )
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert any("threshold" in item for item in finding["missing_evidence"])
+
+
+def test_cited_metric_must_be_the_one_that_crossed_threshold():
+    state = _state()
+    state["severity_assessment"]["trigger_evidence_ids"] = ["diag-one:metric:latency"]
+    result = suggest_live_hypotheses(
+        state, FakeModel(_output(["diag-one:metric:error", "diag-one:log:timeout"]))
+    )
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert any("threshold" in item for item in finding["missing_evidence"])
+
+
+def test_generic_cause_cannot_become_plausible_from_named_evidence():
+    candidate = _output(["diag-one:metric:error", "diag-one:log:timeout"])
+    candidate["hypotheses"][0]["cause"] = "Something may be wrong."
+    result = suggest_live_hypotheses(_state(), FakeModel(candidate))
+    finding = result["hypothesis_assessments"][0]
+    assert finding["status"] == "insufficient_evidence"
+    assert any(
+        "name its checked component" in item for item in finding["missing_evidence"]
+    )
 
 
 def test_model_deduplicates_repeated_component_suggestions():

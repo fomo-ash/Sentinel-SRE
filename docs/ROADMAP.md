@@ -1,6 +1,6 @@
 # Sentinel implementation roadmap
 
-Each phase is a separate reviewable change. Phases 0–7 passed their local or synthetic acceptance checks, including a recorded human-approved Phase 7 lost-response recovery trace. Phases 8–18 added read-only project adapters, evidence quality, optional live suggestions, review, and benchmarking; these do not establish general diagnosis accuracy. See the [phase index](PHASE_INDEX.md) for a current phase-by-phase map and open gates, [STATUS.md](STATUS.md) for the detailed checklist, and [BENCHMARK.md](BENCHMARK.md) for measured results and claim limits.
+Each phase is a separate reviewable change. Phases 0–7 passed their local or synthetic acceptance checks, including a recorded human-approved Phase 7 lost-response recovery trace. Later phases added read-only project adapters, evidence quality, optional live suggestions, review, benchmarking, and inspectable hypothesis reasoning; these do not establish general diagnosis accuracy. See the [phase index](PHASE_INDEX.md) for a current phase-by-phase map and open gates, [STATUS.md](STATUS.md) for the detailed checklist, and [BENCHMARK.md](BENCHMARK.md) for measured results and claim limits.
 
 ## Phase 0 — Foundation (complete)
 
@@ -112,3 +112,5 @@ A local-source adapter now runs the read-only graph from a configured loopback h
 The Tcs-day local smoke and repeated-run measurements are recorded in [LOCAL_SOURCES_REVIEW.md](LOCAL_SOURCES_REVIEW.md). They establish correct configured health mapping in two controlled states, not improved diagnosis quality.
 
 The benchmark phase adds a strict paired summary of the frozen Phase 5 results and a claim gate for representative, independently reviewed incidents. The existing held-out synthetic set shows no diagnosis gain from the model and materially longer latency. The next data collection needs reviewed real cases and a timed human comparison before claiming investigation-time savings. [Benchmark protocol and current numbers](BENCHMARK.md)
+
+The live hypothesis reasoning increment records an explicit reason, contradicting evidence, and missing evidence for each candidate. A dependency timeout must overlap elevated errors in the metric window; high CPU must share the high-latency window. Optional model suggestions become plausible only when a cited named-component signal overlaps a metric that crossed the configured impact threshold and the cause names that component. Other candidates remain visible as insufficient evidence with a read-only next check. This is an evidence-quality gate, not causal validation or a calibrated confidence score. A source-distributed [Sentinel investigation skill](../skills/sentinel-investigate/SKILL.md) guides read-only CLI or report use; it does not supply application access.

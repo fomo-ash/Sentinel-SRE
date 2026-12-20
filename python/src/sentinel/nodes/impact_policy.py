@@ -55,6 +55,7 @@ def assess_measured_impact(state: InvestigationState, policy: ImpactPolicy) -> d
         "reason": "insufficient_measured_evidence",
         "triggers": [],
         "evidence_ids": [],
+        "trigger_evidence_ids": [],
     }
     if error is None or latency is None:
         return {
@@ -82,6 +83,14 @@ def assess_measured_impact(state: InvestigationState, policy: ImpactPolicy) -> d
     ratio = em["value"]
     p95 = lm["value"]
     assessment["evidence_ids"] = [error["id"], latency["id"]]
+    assessment["trigger_evidence_ids"] = [
+        item_id
+        for crossed, item_id in (
+            (ratio >= policy.sev2_error_ratio, error["id"]),
+            (p95 >= policy.sev2_p95_seconds, latency["id"]),
+        )
+        if crossed
+    ]
     if ratio >= policy.sev1_error_ratio:
         assessment["triggers"].append(
             f"error ratio {ratio:g} >= sev1 {policy.sev1_error_ratio:g}"

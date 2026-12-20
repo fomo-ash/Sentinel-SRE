@@ -210,6 +210,7 @@ def _print_report(report: dict, output_format: str) -> None:
             print(
                 f"Model suggestions unavailable: {report['hypothesis_model_failure']}"
             )
+        linked_checks = []
         for hypothesis in report.get("hypothesis_assessments", []):
             source = " [model]" if hypothesis.get("source") == "model" else ""
             print(
@@ -217,7 +218,23 @@ def _print_report(report: dict, output_format: str) -> None:
                 f"{hypothesis['cause']}"
             )
             print("  Evidence " + ", ".join(hypothesis["supporting_evidence_ids"]))
+            if hypothesis.get("reasoning"):
+                print(f"  Reasoning: {hypothesis['reasoning']}")
+            if hypothesis.get("contradicting_evidence_ids"):
+                print(
+                    "  Contradicting evidence "
+                    + ", ".join(hypothesis["contradicting_evidence_ids"])
+                )
+            for missing in hypothesis.get("missing_evidence", []):
+                print(f"  Missing: {missing}")
+            if hypothesis.get("next_check"):
+                check = hypothesis["next_check"]
+                linked_checks.append(check)
+                print(f"  Next read-only check: {check['component']} — {check['read']}")
+                print(f"  Distinguishes: {check['distinguishes']}")
         for check in report.get("next_checks", []):
+            if check in linked_checks:
+                continue
             print(f"Next read-only check: {check['component']} — {check['read']}")
             print(f"  Distinguishes: {check['distinguishes']}")
 
