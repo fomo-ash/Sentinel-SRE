@@ -39,6 +39,8 @@ The existing [Phase 5 synthetic benchmark](BENCHMARK.md#existing-held-out-synthe
 python evaluation/compare_incident_tools.py C:\path\to\private-case-packet
 ```
 
+For a **development-only ingestion trial**, the existing private CloudPix/Tcs-day frozen reports can be converted locally with `python evaluation/prepare_competitor_pilot.py <frozen-report-directory> <new-packet-directory>`. The exporter verifies the report hashes and includes only `incident` and `evidence`; it excludes labels, Sentinel's prior hypotheses, severity assessment, and diagnosis. On 2026-12-21, the local seven-case packet was created at `%TEMP%\sentinel-competitor-pilot-v1-2026-12-21`; its `cases.jsonl` SHA-256 is `07691a6f82c81bec9bb35e122c4a0f92614ef847089dbef7fcbb56f2e8841bb5`. All seven are development cases, with **zero runs for every tool**. These post-collection snapshots cannot reproduce the original connector retrieval time. Any replay from them must report analysis-only timing separately and must not populate complete-report latency as though sources were recollected.
+
 Packet layout:
 
 ```text

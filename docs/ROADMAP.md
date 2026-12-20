@@ -7,6 +7,7 @@ Each phase is a separate reviewable change. Phases 0–7 passed their local or s
 - **Implemented:** a dated, linked capability baseline for incident.io Investigations, Resolve AI, and PagerDuty AIOps; a frozen-case packet format; and a scorer that validates evidence/output digests, paired run identity, timing, failures, and reviewer verdicts. [Protocol](COMPETITOR_BASELINE.md).
 - **Measured:** no competitor runs or operator study yet. Existing Sentinel-only synthetic and pilot timings retain their original scopes. The live hypothesis evaluator now preserves frozen severity-assessment context when replaying model suggestions.
 - **Next gate:** obtain equivalent evidence access, freeze a varied held-out set, collect product runs and blinded independent review, then report paired latency and quality with denominators. No cross-product improvement claim before that gate.
+- **Private preparation:** the frozen CloudPix/Tcs-day pilot can be exported into a label-free seven-case development packet for ingestion checks. Its post-collection observations do not provide complete-report timing, so no latency comparison is inferred from the existing model-only pilot timings.
 
 ## Phase 0 — Foundation (complete)
 
