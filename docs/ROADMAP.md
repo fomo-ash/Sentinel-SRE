@@ -2,6 +2,12 @@
 
 Each phase is a separate reviewable change. Phases 0–7 passed their local or synthetic acceptance checks, including a recorded human-approved Phase 7 lost-response recovery trace. Later phases added read-only project adapters, evidence quality, optional live suggestions, review, benchmarking, and inspectable hypothesis reasoning; these do not establish general diagnosis accuracy. See the [phase index](PHASE_INDEX.md) for a current phase-by-phase map and open gates, [STATUS.md](STATUS.md) for the detailed checklist, and [BENCHMARK.md](BENCHMARK.md) for measured results and claim limits.
 
+## Phase 21 — Incident-tool comparison baseline
+
+- **Implemented:** a dated, linked capability baseline for incident.io Investigations, Resolve AI, and PagerDuty AIOps; a frozen-case packet format; and a scorer that validates evidence/output digests, paired run identity, timing, failures, and reviewer verdicts. [Protocol](COMPETITOR_BASELINE.md).
+- **Measured:** no competitor runs or operator study yet. Existing Sentinel-only synthetic and pilot timings retain their original scopes. The live hypothesis evaluator now preserves frozen severity-assessment context when replaying model suggestions.
+- **Next gate:** obtain equivalent evidence access, freeze a varied held-out set, collect product runs and blinded independent review, then report paired latency and quality with denominators. No cross-product improvement claim before that gate.
+
 ## Phase 0 — Foundation (complete)
 
 - **Learn:** typed `StateGraph` state, partial node updates, `START`/`END`, and process-local checkpoints. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [persistence](https://docs.langchain.com/oss/python/langgraph/persistence).

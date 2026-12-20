@@ -1,5 +1,7 @@
 # Investigation benchmark and claim gate
 
+For the dated incident.io, Resolve AI, and PagerDuty AIOps capability baseline and the same-case numeric comparison protocol, see [Incident-tool comparison baseline](COMPETITOR_BASELINE.md). No competitor runs have been recorded, so no cross-product improvement is measured.
+
 The first paired benchmark summarizes the existing Phase 5 investigation artifacts. All three routes read the same fixed diagnostic snapshots for each case. The output labels and model source stay outside graph inputs. The summarizer validates case pairing and timing, recomputes outcome counts from per-case records, and records result and dataset digests. It does not make provider calls or rerun Sentinel.
 
 From `python/`:

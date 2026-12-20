@@ -6,6 +6,8 @@ The MIT-licensed alpha is `0.1.0a1`. Native wheels bundle the Go mock service. T
 
 For phase-by-phase implementation evidence and remaining gates, see the [phase index](docs/PHASE_INDEX.md). The [benchmark review](docs/BENCHMARK.md) separates measured pilot results from general performance claims.
 
+The [incident-tool comparison baseline](docs/COMPETITOR_BASELINE.md) tracks incident.io Investigations, Resolve AI, and PagerDuty AIOps and defines paired latency and quality measures. No matched competitor runs have been collected.
+
 ## Contents
 
 - [Install and run](#install-and-run)

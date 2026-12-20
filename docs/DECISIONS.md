@@ -1,5 +1,8 @@
 # Decisions
 
+- **Treat competitor comparison as a paired measurement:** keep a dated source-linked capability baseline for incident.io Investigations, Resolve AI, and PagerDuty AIOps. The scorer accepts only hashed frozen evidence and saved product outputs; missing runs stay missing and latency differences use only matched successful cases. Count reviewed quality only for confirmed outcomes. Do not equate vendor marketing metrics, Sentinel-only benchmarks, operator time, or application request latency. [Comparison protocol](COMPETITOR_BASELINE.md).
+- **Preserve measured impact in offline live-hypothesis replay:** pass the frozen report's severity assessment into model evaluation so the same measured trigger gate applies as it does in the live graph. [Live evaluation](LIVE_EVALUATION.md).
+
 - **Deterministic baseline first:** a small rule set makes state transitions and failure cases testable before model calls. It is not a production classifier.
 - **TypedDict state:** follows LangGraph's typed state pattern with minimal dependencies. Runtime input validation is explicit at intake.
 - **Optional LangChain:** reserved for provider integration when model calls begin; the foundation requires no API key.

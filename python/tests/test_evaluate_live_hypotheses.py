@@ -123,3 +123,65 @@ def test_evaluator_records_invalid_model_output_as_failure(tmp_path):
     assert row["hypothesis_count"] == 0
     assert row["abstained"] is False
     assert row["model_failure"] == "invalid_output"
+
+
+def test_evaluator_preserves_measured_impact_gate_from_frozen_report(tmp_path):
+    label = _case(tmp_path, "provider", ["provider"])
+    (tmp_path / "labels.jsonl").write_text(json.dumps(label))
+    path = tmp_path / "provider.json"
+    report = json.loads(path.read_text())
+    report["evidence"][1]["log_detail"] = {
+        "component": "provider",
+        "message": "Connection timed out",
+    }
+    report["evidence"].append(
+        {
+            "id": "diag-provider:metric:error",
+            "incident_id": "diag-provider",
+            "service": "api",
+            "kind": "metric",
+            "source_ref": "prometheus:metrics/http_error_ratio",
+            "observed_at": "2026-12-18T10:00:00Z",
+            "observation": "http_error_ratio=0.2 ratio over 5m",
+            "measurement": {
+                "name": "http_error_ratio",
+                "value": 0.2,
+                "window_start": "2026-12-18T09:55:00Z",
+                "window_end": "2026-12-18T10:00:00Z",
+            },
+        }
+    )
+    report["severity_assessment"] = {
+        "reason": "measured_threshold",
+        "evidence_ids": ["diag-provider:metric:error"],
+        "trigger_evidence_ids": ["diag-provider:metric:error"],
+        "triggers": ["error ratio 0.2 >= sev2 0.05"],
+    }
+    path.write_text(json.dumps(report))
+
+    class Model:
+        def invoke(self, payload):
+            assert json.loads(payload)["measured_impact"]["trigger_evidence_ids"] == [
+                "diag-provider:metric:error"
+            ]
+            return {
+                "hypotheses": [
+                    {
+                        "cause": "Provider connection failures may affect checkout.",
+                        "supporting_evidence_ids": [
+                            "diag-provider:log:one",
+                            "diag-provider:metric:error",
+                        ],
+                        "next_check": {
+                            "component": "provider",
+                            "kind": "health",
+                            "distinguishes": (
+                                "Whether provider failures match checkout errors."
+                            ),
+                        },
+                    }
+                ]
+            }
+
+    [row] = evaluate(tmp_path, Model())
+    assert row["candidates"][0]["status"] == "plausible"

@@ -23,6 +23,7 @@ Updated 2026-12-20. This index separates implemented code, measured acceptance, 
 | 18 | Paired investigation benchmark summary | [Protocol and synthetic results](BENCHMARK.md); implemented; no general improvement claim |
 | 19 | Reviewed local pilot and release evidence | [Pilot summary](BENCHMARK.md#controlled-cloudpixtcs-day-pilot), [release trace](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check); local pilot and synthetic release gate complete |
 | 20 | Inspectable live hypothesis reasoning and reusable skill | [Live adapter](OBSERVABILITY_ADAPTER.md), [skill](../skills/sentinel-investigate/SKILL.md); local checks implemented, real cause quality remains unverified |
+| 21 | Fixed competitor baseline and paired comparison scorer | [Comparison protocol](COMPETITOR_BASELINE.md); incident.io, Resolve AI, and PagerDuty AIOps documented; no matched competitor runs yet |
 
 ## Remaining gates
 
