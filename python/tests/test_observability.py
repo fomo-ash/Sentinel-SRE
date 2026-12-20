@@ -469,15 +469,60 @@ def test_opt_in_measured_severity_and_plausible_causes():
     assert result["final_severity"] == "sev2"
     assert result["severity_assessment"]["reason"] == "measured_threshold"
     assert len(result["severity_assessment"]["evidence_ids"]) == 2
+    assert set(result["severity_assessment"]["trigger_evidence_ids"]) == set(
+        result["severity_assessment"]["evidence_ids"]
+    )
     assert result["diagnosis"]["status"] == "inconclusive"
     assert {item["status"] for item in result["hypothesis_assessments"]} == {
         "plausible"
     }
+    assert all(item["reasoning"] for item in result["hypothesis_assessments"])
+    assert all(
+        not item["missing_evidence"] for item in result["hypothesis_assessments"]
+    )
+    assert all(
+        item["next_check"] in result["next_checks"]
+        for item in result["hypothesis_assessments"]
+    )
     assert {item["component"] for item in result["next_checks"]} == {
         "database",
         "my-api",
     }
     assert len(calls) == 6
+    assert all(method == "GET" for method, _ in calls)
+
+
+def test_healthy_dependency_check_weakens_timeout_hypothesis():
+    config = _config(impact=True, diagnosis=True).model_copy(
+        update={"dependency_health_queries": {"database": "postgres_query"}}
+    )
+    transport, calls = _transport(
+        log_component="database", log_message="Connection timed out"
+    )
+    with ObservabilityClient(config, transport=transport, now=NOW) as client:
+        result = build_graph(
+            diagnostic_client=client,
+            impact_policy=config.impact_policy,
+            live_diagnosis_policy=config.diagnosis_policy,
+        ).invoke(
+            {
+                "incident": {
+                    "id": "diag-my-api",
+                    "service": "my-api",
+                    "summary": "API requests are slow",
+                }
+            },
+            {
+                "configurable": {
+                    "thread_id": "healthy-dependency-contradiction",
+                    "investigation_mode": "simulated",
+                }
+            },
+        )
+    assert result["hypothesis_assessments"][0]["status"] == "insufficient_evidence"
+    assert result["hypothesis_assessments"][0]["contradicting_evidence_ids"] == [
+        "diag-my-api:health:database"
+    ]
     assert all(method == "GET" for method, _ in calls)
 
 
@@ -618,6 +663,10 @@ def test_text_report_explains_measured_impact_and_next_check(capsys):
     assert "Severity sev2" in output
     assert "Severity trigger error ratio 0.12 >= sev2 0.05" in output
     assert "Possible cause (plausible)" in output
+    assert (
+        "Reasoning: A named dependency timeout overlaps elevated service errors."
+        in output
+    )
     assert "Next read-only check: database" in output
     assert "did not meet the supported database-login" not in output
 

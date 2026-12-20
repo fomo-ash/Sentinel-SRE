@@ -6,6 +6,7 @@ from typing import Annotated, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from sentinel.nodes.hypothesis_evidence import overlaps_metric_window
 from sentinel.schemas import InvestigationState
 
 
@@ -53,6 +54,7 @@ def suggest_live_hypotheses(
             "incident": incident,
             "current_evidence": current,
             "quality_notes": state.get("quality_notes", []),
+            "measured_impact": state.get("severity_assessment"),
         },
         ensure_ascii=False,
     )
@@ -67,6 +69,12 @@ def suggest_live_hypotheses(
             if item["kind"] == "health"
             and item["id"].rsplit(":", 1)[-1] != "availability"
         }
+        measured = state.get("severity_assessment") or {}
+        elevated_ids = (
+            set(measured.get("trigger_evidence_ids", []))
+            if measured.get("reason") == "measured_threshold"
+            else set()
+        )
         seen_components: set[str] = set()
         for hypothesis in result.hypotheses:
             ids = hypothesis.supporting_evidence_ids
@@ -85,20 +93,79 @@ def suggest_live_hypotheses(
             if dedup_key in seen_components:
                 continue
             seen_components.add(dedup_key)
-            kinds = {evidence[key]["kind"] for key in ids}
+            cause_names_component = any(
+                re.search(rf"(?<!\w){re.escape(name)}(?!\w)", hypothesis.cause, re.I)
+                for name in (targets | {component})
+            )
             contradicting = [
                 named_health[name]["id"]
                 for name in sorted(targets)
                 if named_health[name].get("observation", "").startswith("healthy:")
             ]
+            component_signals = [
+                evidence[key]
+                for key in ids
+                if (
+                    evidence[key]["kind"] == "log"
+                    and isinstance(evidence[key].get("log_detail"), dict)
+                    and evidence[key]["log_detail"]["component"].casefold()
+                    in (targets | {component})
+                )
+                or (
+                    evidence[key]["kind"] == "health"
+                    and evidence[key]["id"].rsplit(":", 1)[-1].casefold()
+                    in (targets | {component})
+                    and evidence[key].get("observation", "").startswith("unhealthy:")
+                )
+            ]
+            symptom_metrics = [
+                evidence[key]
+                for key in ids
+                if key in elevated_ids and evidence[key]["kind"] == "metric"
+            ]
+            aligned = any(
+                overlaps_metric_window(signal, metric)
+                for signal in component_signals
+                for metric in symptom_metrics
+            )
+            missing = []
+            if not component_signals:
+                missing.append(
+                    "A cited unhealthy check or log for the named component."
+                )
+            if not cause_names_component:
+                missing.append("The proposed cause must name its checked component.")
+            if not symptom_metrics:
+                missing.append(
+                    "A cited metric that crossed the configured impact threshold."
+                )
+            elif not aligned:
+                missing.append("Component evidence inside the elevated metric window.")
+            if contradicting:
+                missing.append(
+                    "Resolve the healthy named-component check against the "
+                    "proposed cause."
+                )
             assessments.append(
                 {
                     "cause": hypothesis.cause,
-                    "status": "plausible"
-                    if len(kinds) >= 2 and not contradicting
-                    else "insufficient_evidence",
+                    "status": (
+                        "plausible"
+                        if aligned and cause_names_component and not contradicting
+                        else "insufficient_evidence"
+                    ),
                     "supporting_evidence_ids": ids,
                     "contradicting_evidence_ids": contradicting,
+                    "reasoning": (
+                        "A cited component signal overlaps a configured impact "
+                        "threshold."
+                        if aligned
+                        else (
+                            "The cited evidence does not establish an aligned "
+                            "component signal and elevated impact."
+                        )
+                    ),
+                    "missing_evidence": missing,
                     "source": "model",
                 }
             )
@@ -109,6 +176,7 @@ def suggest_live_hypotheses(
                     "distinguishes": hypothesis.next_check.distinguishes,
                 }
             )
+            assessments[-1]["next_check"] = checks[-1]
     except (ValidationError, ValueError, TypeError, KeyError):
         return {"hypothesis_model_failure": "invalid_output"}
     except Exception:

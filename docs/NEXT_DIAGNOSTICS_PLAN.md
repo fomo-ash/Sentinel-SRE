@@ -80,7 +80,7 @@ Completed: strict threshold config, deterministic threshold decision after the d
 
 ### 4. Expand causal hypotheses and next checks
 
-The first opt-in live catalog now considers configured dependency timeout logs alongside elevated errors, and CPU utilization alongside high latency. Each result cites current evidence and suggests a bounded read-only next check. It labels these correlations as plausible or insufficient evidence while keeping causal diagnosis inconclusive. Contradicting-evidence checks, dependency health observations, and broader causal validation remain open.
+The first opt-in live catalog now considers configured dependency timeout logs alongside elevated errors, and CPU utilization alongside high latency. Each result cites current evidence and suggests a bounded read-only next check. It labels these correlations as plausible or insufficient evidence while keeping causal diagnosis inconclusive. Named dependency health can contradict a timeout suggestion, and source windows must align; broader contradiction coverage and causal validation remain open.
 
 Do not use counts of correlated symptoms as independent confidence. For each hypothesis, report one of: `supported_by_rule`, `plausible`, or `insufficient_evidence`, and explain the rule and citations. These labels describe policy evidence, not calibrated probabilities. Only report numeric confidence after calibration against a reviewed, representative labeled set.
 

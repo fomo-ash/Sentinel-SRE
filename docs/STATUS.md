@@ -1,6 +1,6 @@
 # Sentinel status and file-by-file work list
 
-Updated 2026-12-19. This file retains the detailed implementation and historical verification notes. For the current phase-by-phase map and remaining gates, use [PHASE_INDEX.md](PHASE_INDEX.md). Sentinel supports local synthetic workflows and read-only project adapters; a representative production-quality claim remains open. See [ROADMAP.md](ROADMAP.md) for scope and acceptance criteria.
+Updated 2026-12-20. This file retains the detailed implementation and historical verification notes. For the current phase-by-phase map and remaining gates, use [PHASE_INDEX.md](PHASE_INDEX.md). Sentinel supports local synthetic workflows and read-only project adapters; a representative production-quality claim remains open. See [ROADMAP.md](ROADMAP.md) for scope and acceptance criteria.
 
 ## Done
 
@@ -48,6 +48,7 @@ The detailed file-by-file plan and acceptance gates for Phases 4 and 5 are in [P
 
 ## Current verification
 
+- On 2026-12-20, the hypothesis-reasoning increment passed 56 targeted Python tests, Ruff lint and format checks, and skill frontmatter validation. The local full suite passed 395 tests with 28 skips and one MCP subprocess test deselected because the installed SDK is v1 while the project declares v2. CI must run the full suite with declared dependencies before this increment is released.
 - On 2026-12-19, the merged Phase 18 benchmark branch passed **417 Python tests, 1 skipped**, with Ruff checks. The seven-case controlled live pilot has six user-confirmed outcomes, one uncertain outcome, five suggestions graded supported or plausible with useful next checks, and 3,533.83 ms median optional-model suggestion latency. The user review is not verified as independent; see [benchmark and pilot](BENCHMARK.md). The user-approved Phase 7 synthetic lost-response trace recovered the original receipt after a Go restart and passed fresh health verification; see the [release review](../python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check).
 - Earlier verification records below are historical snapshots; the macOS and PyPI statements from the alpha packaging run must be rechecked before publication.
 
