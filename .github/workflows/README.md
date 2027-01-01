@@ -1,0 +1,5 @@
+# Package workflow
+
+`package.yml` is the GitHub Actions build and optional PyPI publish pipeline. It runs package jobs on Ubuntu x64, Windows x64, and macOS arm64. Each job checks out the source, installs Python and Go, checks Ruff lint and formatting, builds from the source distribution, validates metadata with Twine, installs the actual wheel with SQLite/MCP extras, exercises the installed commands outside the checkout, and runs Python and Go race tests. Platform wheels and the source distribution are uploaded as workflow artifacts.
+
+The `publish` job is separate. It runs only for a manual `workflow_dispatch` on `main` with the `publish` input enabled, waits for all package jobs, uses the `pypi` environment, and grants an OIDC identity token to the trusted-publishing action. A successful package job or artifact upload does **not** imply that the publish job ran. Inspect the exact release commit and the PyPI project before telling users to install by package name. See the [release guide](../../docs/ALPHA_RELEASE.md) and [Python build guide](../../python/CODE_GUIDE.md).

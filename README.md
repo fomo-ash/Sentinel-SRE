@@ -6,6 +6,8 @@ The MIT-licensed alpha is `0.1.0a1`. Native wheels bundle the Go mock service. T
 
 For phase-by-phase implementation evidence and remaining gates, see the [phase index](docs/PHASE_INDEX.md). The [benchmark review](docs/BENCHMARK.md) separates measured pilot results from general performance claims.
 
+To understand the implementation, start with the [guided reading path](docs/READING_PATH.md), then use the [file-by-file code guide](docs/CODE_GUIDE.md). They connect user-visible output to the Python runtime, graph nodes, adapters, Go service, evaluation scripts, and tests.
+
 The [incident-tool comparison baseline](docs/COMPETITOR_BASELINE.md) tracks incident.io Investigations, Resolve AI, and PagerDuty AIOps and defines paired latency and quality measures. No matched competitor runs have been collected.
 
 ## Contents
@@ -69,7 +71,7 @@ sentinel doctor
 sentinel demo
 ```
 
-The filename above is a placeholder for the platform wheel. Windows and Linux packaging checks have passed. macOS validation status is tracked in the release guide.
+The filename above is a placeholder for the platform wheel. Check the release guide for platform results tied to the exact commit you plan to install.
 
 ### Approve or reject a demo recovery
 
@@ -522,7 +524,7 @@ The packaging workflow installs each built wheel outside the checkout and checks
 
 ## Evaluation and release status
 
-The package revision passed 327 local Python tests. The Windows and Linux package jobs passed native builds, clean installation and demo checks, Python contracts, and Go race tests. Cross-platform build and publication details are tracked in the alpha guide.
+On 2027-01-01, the current Windows checkout passed 429 Python tests with 2 skips, Ruff lint and format checks, and Go contract and race tests. A native wheel built from the source distribution passed Twine validation. Clean wheel-install and cross-platform release status are tracked in the alpha guide.
 
 The model comparisons use small synthetic datasets. All diagnosis comparison arms missed the alternate supported authentication challenge. Model diagnosis remains optional, and broader diagnosis quality needs further evaluation. Phases 6 and 7 passed their local synthetic approval and lost-response acceptance checks. The [Phase 7 trace](python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check) does not establish production remediation safety.
 
