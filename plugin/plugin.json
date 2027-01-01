@@ -1,0 +1,34 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sentinel-investigate",
+  "version": "0.1.0",
+  "description": "Explain Sentinel incident reports with cited evidence, uncertainty, and read-only next checks.",
+  "author": {
+    "name": "Sentinel SRE",
+    "url": "https://github.com/fomo-ash/Sentinel-SRE"
+  },
+  "homepage": "https://github.com/fomo-ash/Sentinel-SRE",
+  "repository": "https://github.com/fomo-ash/Sentinel-SRE",
+  "license": "MIT",
+  "keywords": ["sre", "incident investigation", "observability", "diagnostics"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Sentinel Investigation",
+        "shortDescription": "Evidence-led incident review",
+        "longDescription": "Explain a Sentinel JSON incident report with cited observations, competing causes, uncertainty, and a useful read-only next check. If an installed Sentinel CLI and authorized sources are available, the skill can collect a report first. The skill does not connect to an application on its own or authorize remediation.",
+        "developerName": "Sentinel SRE",
+        "category": "Developer Tools",
+        "capabilities": ["Read Sentinel reports", "Suggest read-only checks"],
+        "websiteURL": "https://github.com/fomo-ash/Sentinel-SRE",
+        "supportURL": "https://github.com/fomo-ash/Sentinel-SRE/issues",
+        "defaultPrompt": [
+          "Use Sentinel to explain this incident report and the next read-only check."
+        ],
+        "brandColor": "#1D4ED8",
+        "composerIcon": "./assets/sentinel.svg",
+        "logo": "./assets/sentinel.svg"
+      }
+    }
+  }
+}
