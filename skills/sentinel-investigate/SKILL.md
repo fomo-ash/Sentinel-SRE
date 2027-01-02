@@ -50,7 +50,7 @@ If there is no CLI, config, URL, or report, say what is missing. Suggest one sma
 
 ## Interpret the report
 
-For each candidate, use the report's `status`, `reasoning`, `supporting_evidence_ids`, `contradicting_evidence_ids`, `missing_evidence`, and linked `next_check`. Locate the cited observations in `evidence`; include their values, source and time window when present. Explain why the proposed check would distinguish this candidate from an alternative. Treat quality notes, failed reads, low request volume, stale samples, and conflicting health checks as limits on the inference.
+Use the fields that the report actually contains. For a live report with `hypothesis_assessments`, use each candidate's `status`, `reasoning`, `supporting_evidence_ids`, `contradicting_evidence_ids`, `missing_evidence`, and linked `next_check`. For a synthetic demo or other report with only `diagnosis.hypotheses`, use the formal diagnosis `status`, `source`, `summary`, cited supporting IDs, and `unresolved_questions`. Do not invent candidate grades, contradictions, or linked checks that are absent. Locate cited observations in `evidence`; include their values, source and time window when present. Explain how an available next check would distinguish candidates. Treat quality notes, failed reads, low request volume, stale samples, and conflicting health checks as limits on the inference.
 
 `plausible` means the configured evidence gate passed; it does not mean the cause is proven. `insufficient_evidence` is a useful result: state what observation would change it. A formal `inconclusive` diagnosis remains inconclusive even when exploratory candidates are plausible. A model suggestion has the `source` value `model`; do not present it as a confirmed deterministic finding or a calibrated probability. A healthy dependency check can contradict a timeout theory without proving that the dependency was healthy for every user or moment.
 
@@ -61,8 +61,8 @@ For a payment and speed incident, compare at least these possibilities when the 
 Keep the response short enough to act on, with these parts:
 
 - **Observed:** reported symptom versus measured status, values, source, and time window.
-- **Possible explanations:** for each candidate, its status, cited support, contradiction, and missing evidence. Mention alternatives only when there is actual evidence or a clear discriminating check.
-- **Next read-only check:** the linked check and what outcomes would favor or weaken each candidate.
+- **Possible explanations:** use each candidate's available status and cited support, contradiction, or missing evidence. For a diagnosis-only report, state the formal diagnosis and its cited support. Mention alternatives only when there is actual evidence or a clear discriminating check.
+- **Next read-only check:** use the linked check when present. Otherwise use an unresolved question to suggest a clearly labeled read-only check, and say what outcomes would favor or weaken the explanation.
 - **Uncertainty:** missing telemetry, failed reads, or any reason the formal diagnosis remains inconclusive.
 
 Example with no logs: “The supplied checkout GET returned an error in this one probe. That establishes a failed response at the probe time. It does not identify why payments failed or how many users were affected. Next, compare payment attempt and failure counts by provider error category over the same interval as checkout latency.” Use real report values when available; never copy example values into a user incident.

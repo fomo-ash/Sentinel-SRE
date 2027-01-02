@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Sentinel investigation">
+  <rect width="128" height="128" rx="28" fill="#1D4ED8"/>
+  <path d="M64 17 101 32v27c0 25-15 43-37 52C42 102 27 84 27 59V32L64 17Z" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M37 66h18l8-18 9 32 8-14h12" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="93" cy="66" r="5" fill="#A3E635"/>
+</svg>

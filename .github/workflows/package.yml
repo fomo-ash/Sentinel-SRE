@@ -32,6 +32,12 @@ jobs:
           cache-dependency-path: services/mock-service/go.sum
       - name: Install build and test tools
         run: python -m pip install build twine 'hatchling>=1.27,<2' pytest ruff
+      - name: Check Python lint and format
+        run: |
+          ruff check python/src python/tests python/retrieval python/evaluation python/hatch_build.py plugin/build.py
+          ruff format --check python/src python/tests python/retrieval python/evaluation python/hatch_build.py plugin/build.py
+      - name: Build skill packages
+        run: python plugin/build.py
       - name: Build wheel from source distribution
         working-directory: python
         run: python -m build
@@ -92,6 +98,12 @@ jobs:
         with:
           name: source-distribution
           path: python/dist/*.tar.gz
+      - name: Upload skill packages
+        if: matrix.os == 'ubuntu-22.04'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-packages
+          path: dist/*.zip
 
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

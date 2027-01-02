@@ -146,6 +146,7 @@ def evaluate(directory: Path, model: LiveHypothesisModel) -> list[dict]:
             "incident": report["incident"],
             "evidence": report["evidence"],
             "quality_notes": report.get("quality_notes", []),
+            "severity_assessment": report.get("severity_assessment"),
             "hypothesis_assessments": report.get("hypothesis_assessments", []),
             "next_checks": report.get("next_checks", []),
         }

@@ -6,6 +6,10 @@ The MIT-licensed alpha is `0.1.0a1`. Native wheels bundle the Go mock service. T
 
 For phase-by-phase implementation evidence and remaining gates, see the [phase index](docs/PHASE_INDEX.md). The [benchmark review](docs/BENCHMARK.md) separates measured pilot results from general performance claims.
 
+To understand the implementation, start with the [guided reading path](docs/READING_PATH.md), then use the [file-by-file code guide](docs/CODE_GUIDE.md). They connect user-visible output to the Python runtime, graph nodes, adapters, Go service, evaluation scripts, and tests.
+
+The [incident-tool comparison baseline](docs/COMPETITOR_BASELINE.md) tracks incident.io Investigations, Resolve AI, and PagerDuty AIOps and defines paired latency and quality measures. No matched competitor runs have been collected.
+
 ## Contents
 
 - [Install and run](#install-and-run)
@@ -67,7 +71,7 @@ sentinel doctor
 sentinel demo
 ```
 
-The filename above is a placeholder for the platform wheel. Windows and Linux packaging checks have passed. macOS validation status is tracked in the release guide.
+The filename above is a placeholder for the platform wheel. Check the release guide for platform results tied to the exact commit you plan to install.
 
 ### Approve or reject a demo recovery
 
@@ -326,7 +330,7 @@ For a local service with a JSON health route but no Prometheus or Loki, run `sen
 
 The source tree also contains a [Sentinel investigation skill](skills/sentinel-investigate/SKILL.md) for assistants that can run the installed CLI or read an exported JSON report. It explains cited observations, contradictions, missing evidence, and read-only next checks. A skill does not connect to your application by itself and is not bundled in the PyPI wheel.
 
-The skill's [installation section](skills/sentinel-investigate/SKILL.md#install-and-start) gives copy and ZIP commands for Codex and ChatGPT. In an eligible ChatGPT workspace, upload the ZIP through **Plugins → Skills → Add → Upload from your computer**. A ChatGPT session without local command access can analyze an exported JSON report, but cannot run the CLI against your application. Public plugin-directory submission is a separate review and publication process. [OpenAI skill guidance](https://help.openai.com/en/articles/20001066-skills-in-chatgpt) [Plugin submission](https://developers.openai.com/plugins/deploy/submission)
+The skill's [installation section](skills/sentinel-investigate/SKILL.md#install-and-start) gives copy and ZIP commands for Codex and ChatGPT. `python plugin/build.py` produces a workspace skill ZIP and a separate public plugin submission ZIP. In an eligible ChatGPT workspace, upload the skill ZIP through **Plugins → Skills → Add → Upload from your computer**. A ChatGPT session without local command access can analyze an exported JSON report, but cannot run the CLI against your application. Public directory submission requires a separate review and publication. [Skill release guide](docs/SKILL_RELEASE.md) [OpenAI skill guidance](https://help.openai.com/en/articles/20001066-skills-in-chatgpt)
 
 For a direct API check, run `sentinel probe --url https://your-service.example.com/health`. It makes one GET and reports status and elapsed time. The [probe guide](docs/PROJECT_SNAPSHOT_ADAPTER.md) explains why a single response cannot identify a root cause.
 
@@ -520,7 +524,7 @@ The packaging workflow installs each built wheel outside the checkout and checks
 
 ## Evaluation and release status
 
-The package revision passed 327 local Python tests. The Windows and Linux package jobs passed native builds, clean installation and demo checks, Python contracts, and Go race tests. Cross-platform build and publication details are tracked in the alpha guide.
+On 2027-01-01, the current Windows checkout passed 429 Python tests with 2 skips, Ruff lint and format checks, and Go contract and race tests. A native wheel built from the source distribution passed Twine validation. Clean wheel-install and cross-platform release status are tracked in the alpha guide.
 
 The model comparisons use small synthetic datasets. All diagnosis comparison arms missed the alternate supported authentication challenge. Model diagnosis remains optional, and broader diagnosis quality needs further evaluation. Phases 6 and 7 passed their local synthetic approval and lost-response acceptance checks. The [Phase 7 trace](python/evaluation/PHASE7_REVIEW.md#fresh-2026-12-19-local-release-check) does not establish production remediation safety.
 

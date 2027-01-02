@@ -2,6 +2,13 @@
 
 Each phase is a separate reviewable change. Phases 0–7 passed their local or synthetic acceptance checks, including a recorded human-approved Phase 7 lost-response recovery trace. Later phases added read-only project adapters, evidence quality, optional live suggestions, review, benchmarking, and inspectable hypothesis reasoning; these do not establish general diagnosis accuracy. See the [phase index](PHASE_INDEX.md) for a current phase-by-phase map and open gates, [STATUS.md](STATUS.md) for the detailed checklist, and [BENCHMARK.md](BENCHMARK.md) for measured results and claim limits.
 
+## Phase 21 — Incident-tool comparison baseline
+
+- **Implemented:** a dated, linked capability baseline for incident.io Investigations, Resolve AI, and PagerDuty AIOps; a frozen-case packet format; and a scorer that validates evidence/output digests, paired run identity, timing, failures, and reviewer verdicts. [Protocol](COMPETITOR_BASELINE.md).
+- **Measured:** no competitor runs or operator study yet. Existing Sentinel-only synthetic and pilot timings retain their original scopes. The live hypothesis evaluator now preserves frozen severity-assessment context when replaying model suggestions.
+- **Next gate:** obtain equivalent evidence access, freeze a varied held-out set, collect product runs and blinded independent review, then report paired latency and quality with denominators. No cross-product improvement claim before that gate.
+- **Private preparation:** the frozen CloudPix/Tcs-day pilot can be exported into a label-free seven-case development packet for ingestion checks. Its post-collection observations do not provide complete-report timing, so no latency comparison is inferred from the existing model-only pilot timings.
+
 ## Phase 0 — Foundation (complete)
 
 - **Learn:** typed `StateGraph` state, partial node updates, `START`/`END`, and process-local checkpoints. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api), [persistence](https://docs.langchain.com/oss/python/langgraph/persistence).
@@ -99,6 +106,8 @@ The evidence reliability phase adds opt-in strict range-selector checks for conf
 
 Ship an MIT-licensed `sentinel-sre` alpha with a bundled local mock service, installed command line tools, scenario discovery, environment checks, and an isolated demo. Verify the built wheel outside the checkout and validate platform builds before publication. Broader scenario authoring, production telemetry connectors, and shared operator workflows are future work. [Release steps](ALPHA_RELEASE.md)
 
+Before the public package and skill links are shared, require the release commit to pass Ruff, Python and Go tests, native builds, and installed-wheel smoke checks on every supported CI platform. Validate the skill archive and one exported-report interpretation against the released CLI. Publish the package before advertising a package-name install command. [Release steps](ALPHA_RELEASE.md)
+
 The Imagica/CloudPix Docker pilot exposed Prometheus millisecond timestamp rounding; the live adapter now floors query time to that precision and has regression coverage. The local pilot uses isolated containers and read-only Sentinel analysis.
 
 The live adapter now accepts optional named dependency health queries and emits separate cited checks with source sample times. A failed dependency query does not erase primary health evidence. Model suggestions record matching healthy checks as contradictions and collapse repeated mentions of one configured dependency. Broader semantic deduplication, causal proof, and representative evaluation remain open.
@@ -114,3 +123,7 @@ The Tcs-day local smoke and repeated-run measurements are recorded in [LOCAL_SOU
 The benchmark phase adds a strict paired summary of the frozen Phase 5 results and a claim gate for representative, independently reviewed incidents. The existing held-out synthetic set shows no diagnosis gain from the model and materially longer latency. The next data collection needs reviewed real cases and a timed human comparison before claiming investigation-time savings. [Benchmark protocol and current numbers](BENCHMARK.md)
 
 The live hypothesis reasoning increment records an explicit reason, contradicting evidence, and missing evidence for each candidate. A dependency timeout must overlap elevated errors in the metric window; high CPU must share the high-latency window. Optional model suggestions become plausible only when a cited named-component signal overlaps a metric that crossed the configured impact threshold and the cause names that component. Other candidates remain visible as insufficient evidence with a read-only next check. This is an evidence-quality gate, not causal validation or a calibrated confidence score. A source-distributed [Sentinel investigation skill](../skills/sentinel-investigate/SKILL.md) guides read-only CLI or report use; it does not supply application access.
+
+The skill accepts both live hypothesis assessments and the diagnosis-only synthetic demo report. It must report only fields present in the exported JSON and label any next check it suggests when the report has no linked check.
+
+Distribute the skill first as a workspace ZIP, then submit a separate skills-only plugin ZIP for public review. The portable plugin manifest supplies listing metadata and an icon; neither archive bundles the CLI or changes Sentinel's read-only/action boundary. PyPI publication remains a later package release step. [Skill release guide](SKILL_RELEASE.md)
